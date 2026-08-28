@@ -51,8 +51,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             SecurityContextHolder.getContext().setAuthentication(authentication);
 
         } catch (Exception e) {
-            // Token invalide ou expiré : on ne bloque pas ici,
-            // on laisse SecurityConfig refuser la route via anyRequest().authenticated()
+
         }
 
         filterChain.doFilter(request, response);
