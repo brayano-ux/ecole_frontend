@@ -6,6 +6,10 @@ import com.gestionnaire.gestion.entity.Eleve;
 import com.gestionnaire.gestion.entity.Paiement;
 import com.gestionnaire.gestion.repository.EleveRepository;
 import com.gestionnaire.gestion.repository.PaiementRepository;
+import com.gestionnaire.gestion.service.PdfRecuService;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -16,10 +20,14 @@ public class PaiementController {
 
     private final PaiementRepository paiementRepository;
     private final EleveRepository eleveRepository;
+    private final PdfRecuService pdfRecuService;
 
-    public PaiementController(PaiementRepository paiementRepository, EleveRepository eleveRepository) {
+    public PaiementController(PaiementRepository paiementRepository,
+                              EleveRepository eleveRepository,
+                              PdfRecuService pdfRecuService) {
         this.paiementRepository = paiementRepository;
         this.eleveRepository = eleveRepository;
+        this.pdfRecuService = pdfRecuService;
     }
 
     @GetMapping
@@ -27,6 +35,20 @@ public class PaiementController {
         return paiementRepository.findAll().stream()
                 .map(this::toResponse)
                 .toList();
+    }
+
+    @GetMapping("/{id}/recu-pdf")
+    public ResponseEntity<byte[]> generateRecuPdf(@PathVariable Long id) {
+        Paiement paiement = paiementRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("Paiement introuvable avec l'ID : " + id));
+
+        // APPEL CORRIGÉ : genererPdf au lieu de genererRecuPaiement
+        byte[] pdfBytes = pdfRecuService.genererPdf(paiement);
+
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_PDF)
+                .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"recu-paiement-" + id + ".pdf\"")
+                .body(pdfBytes);
     }
 
     @PostMapping

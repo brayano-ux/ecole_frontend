@@ -22,18 +22,18 @@ public class Note {
     private Double valeur;
 
     @Column(nullable = false)
-    private String trimestre;
+    private String sequence; // "Séquence 1" à "Séquence 5"
 
     @Column(name = "annee_scolaire", nullable = false)
     private String anneeScolaire;
 
     protected Note() {}
 
-    public Note(Eleve eleve, Matiere matiere, Double valeur, String trimestre, String anneeScolaire) {
+    public Note(Eleve eleve, Matiere matiere, Double valeur, String sequence, String anneeScolaire) {
         this.eleve = eleve;
         this.matiere = matiere;
         this.valeur = valeur;
-        this.trimestre = trimestre;
+        this.sequence = sequence;
         this.anneeScolaire = anneeScolaire;
     }
 
@@ -41,12 +41,12 @@ public class Note {
     public Eleve getEleve() { return eleve; }
     public Matiere getMatiere() { return matiere; }
     public Double getValeur() { return valeur; }
-    public String getTrimestre() { return trimestre; }
+    public String getSequence() { return sequence; }
     public String getAnneeScolaire() { return anneeScolaire; }
 
     public void setEleve(Eleve eleve) { this.eleve = eleve; }
     public void setMatiere(Matiere matiere) { this.matiere = matiere; }
     public void setValeur(Double valeur) { this.valeur = valeur; }
-    public void setTrimestre(String trimestre) { this.trimestre = trimestre; }
+    public void setSequence(String sequence) { this.sequence = sequence; }
     public void setAnneeScolaire(String anneeScolaire) { this.anneeScolaire = anneeScolaire; }
 }

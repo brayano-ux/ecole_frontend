@@ -4,10 +4,11 @@ public record NoteResponse(
         Long id,
         Long eleveId,
         String eleveNomComplet,
+        String classeNom,
         Long matiereId,
         String matiereNom,
         Integer coefficient,
         Double valeur,
-        String trimestre,
+        String sequence,
         String anneeScolaire
 ) {}

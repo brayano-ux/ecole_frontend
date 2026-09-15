@@ -1,5 +1,6 @@
 package com.gestionnaire.gestion.service;
-
+import org.springframework.core.io.ClassPathResource;
+import java.util.Base64;
 import com.gestionnaire.gestion.entity.Paiement;
 import com.openhtmltopdf.pdfboxout.PdfRendererBuilder;
 import org.springframework.stereotype.Service;
@@ -35,6 +36,16 @@ public class PdfRecuService {
                 .replace("'", "&apos;");
     }
 
+
+    private String chargerImageBase64(String cheminRessource) {
+        try {
+            ClassPathResource resource = new ClassPathResource(cheminRessource);
+            byte[] bytes = resource.getInputStream().readAllBytes();
+            return "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(bytes);
+        } catch (Exception e) {
+            return "";
+        }
+    }
     private String esc(Object valeur) {
         return valeur == null ? "" : esc(valeur.toString());
     }
@@ -54,9 +65,11 @@ public class PdfRecuService {
         html.append("</head>");
         html.append("<body>");
 
+        String logoBase64 = chargerImageBase64("images/image1.jpeg");
         html.append("<div class=\"entete\">");
-        html.append("  <p class=\"nom-etablissement\">ECOLE NUMERIQUE</p>");
-        html.append("  <p class=\"coordonnees\">Douala - Cameroun</p>");
+        if (!logoBase64.isEmpty()) {
+            html.append("  <img src=\"").append(logoBase64).append("\" class=\"logo-entete-recu\" />");
+        }
         html.append("</div>");
 
         html.append("<p class=\"titre-recu\">REÇU DE PAIEMENT</p>");
@@ -197,7 +210,7 @@ public class PdfRecuService {
             table.tableau-entete-recu td { font-size: 10px; padding: 2px 0; }
             .align-droite { text-align: right; }
             .label { font-weight: bold; }
-
+.logo-entete-recu { width: 100%; max-height: 50px; object-fit: contain; }
             table.tableau-infos { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
             table.tableau-infos td { padding: 4px; font-size: 10px; border: 1px solid #999; }
 

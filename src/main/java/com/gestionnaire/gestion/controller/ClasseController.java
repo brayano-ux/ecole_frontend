@@ -2,8 +2,12 @@ package com.gestionnaire.gestion.controller;
 
 import com.gestionnaire.gestion.dto.ClasseRequest;
 import com.gestionnaire.gestion.dto.ClasseResponse;
+import com.gestionnaire.gestion.dto.EleveResponse;
 import com.gestionnaire.gestion.entity.Classe;
+import com.gestionnaire.gestion.entity.Eleve;
+import com.gestionnaire.gestion.entity.Inscription;
 import com.gestionnaire.gestion.repository.ClasseRepository;
+import com.gestionnaire.gestion.repository.InscriptionRepository;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -13,9 +17,11 @@ import java.util.List;
 public class ClasseController {
 
     private final ClasseRepository classeRepository;
+    private final InscriptionRepository inscriptionRepository;
 
-    public ClasseController(ClasseRepository classeRepository) {
+    public ClasseController(ClasseRepository classeRepository, InscriptionRepository inscriptionRepository) {
         this.classeRepository = classeRepository;
+        this.inscriptionRepository = inscriptionRepository;
     }
 
     @GetMapping
@@ -30,6 +36,20 @@ public class ClasseController {
         Classe classe = classeRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Classe introuvable"));
         return toResponse(classe);
+    }
+
+    @GetMapping("/{id}/eleves")
+    public List<EleveResponse> getEleves(@PathVariable Long id, @RequestParam String anneeScolaire) {
+        return inscriptionRepository.findByClasseIdAndAnneeScolaire(id, anneeScolaire).stream()
+                .map(i -> {
+                    Eleve e = i.getEleve();
+                    return new EleveResponse(
+                            e.getId(), e.getNom(), e.getPrenom(), e.getDateNaissance(),
+                            e.getSexe(), e.getNomParent(), e.getTelephoneParent(),
+                            e.getMatricule(), e.getLieuNaissance()
+                    );
+                })
+                .toList();
     }
 
     @PostMapping

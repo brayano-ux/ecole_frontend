@@ -39,7 +39,7 @@ public class Bulletin {
     private String decision;
 
     @Lob
-    @Column(name = "pdf_data")
+    @Column(name = "pdf_data", columnDefinition = "LONGBLOB")
     private byte[] pdfData;
 
     protected Bulletin() {}

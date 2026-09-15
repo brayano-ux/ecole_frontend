@@ -69,7 +69,11 @@ public class DashboardStatsService {
                 "Élèves avec moyenne < 10/20"
         );
     }
-
+    private static final Map<String, List<String>> SEQUENCES_PAR_TRIMESTRE = Map.of(
+            "Trimestre 1", List.of("Séquence 1", "Séquence 2"),
+            "Trimestre 2", List.of("Séquence 3", "Séquence 4"),
+            "Trimestre 3", List.of("Séquence 5")
+    );
     private double calculerMoyenneGeneraleEtablissement() {
         List<Note> toutesLesNotes = noteRepository.findAll();
         if (toutesLesNotes.isEmpty()) return 0.0;
@@ -100,8 +104,8 @@ public class DashboardStatsService {
         List<Eleve> eleves = eleveRepository.findAll();
         int count = 0;
         for (Eleve e : eleves) {
-            List<Note> notes = noteRepository.findByEleveIdAndTrimestreAndAnneeScolaire(
-                    e.getId(), "Trimestre 1", ANNEE_ACTUELLE
+            List<Note> notes = noteRepository.findByEleveIdAndSequenceInAndAnneeScolaire(
+                    e.getId(), List.of("Séquence 1", "Séquence 2"), ANNEE_ACTUELLE
             );
             if (notes.isEmpty()) continue;
 
@@ -138,8 +142,9 @@ public class DashboardStatsService {
 
         List<Double> points = new ArrayList<>();
         for (String trimestre : trimestresAffiches) {
+            List<String> sequencesDuTrimestre = SEQUENCES_PAR_TRIMESTRE.get(trimestre);
             List<Note> notes = noteRepository.findAll().stream()
-                    .filter(n -> n.getTrimestre().equals(trimestre) && n.getAnneeScolaire().equals(ANNEE_ACTUELLE))
+                    .filter(n -> sequencesDuTrimestre.contains(n.getSequence()) && n.getAnneeScolaire().equals(ANNEE_ACTUELLE))
                     .toList();
 
             if (notes.isEmpty()) {

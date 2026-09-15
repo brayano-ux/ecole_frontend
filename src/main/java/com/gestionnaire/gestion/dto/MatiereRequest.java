@@ -1,3 +1,3 @@
 package com.gestionnaire.gestion.dto;
 
-public record MatiereRequest(String nom, Integer coefficient) {}
+public record MatiereRequest(String nom) {}

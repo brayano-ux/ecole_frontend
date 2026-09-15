@@ -4,6 +4,6 @@ public record NoteRequest(
         Long eleveId,
         Long matiereId,
         Double valeur,
-        String trimestre,
+        String sequence,
         String anneeScolaire
 ) {}

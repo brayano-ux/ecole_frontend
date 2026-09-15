@@ -14,18 +14,37 @@ public class Matiere {
     private String nom;
 
     @Column(nullable = false)
-    private Integer coefficient;
+    private Integer coefficient = 1;
 
     protected Matiere() {}
 
-    public Matiere(String nom, Integer coefficient) {
+    public Matiere(String nom) {
         this.nom = nom;
-        this.coefficient = coefficient;
+        this.coefficient = 1;
     }
 
-    public Long getId() { return id; }
-    public String getNom() { return nom; }
-    public Integer getCoefficient() { return coefficient; }
-    public void setNom(String nom) { this.nom = nom; }
-    public void setCoefficient(Integer coefficient) { this.coefficient = coefficient; }
+    public Matiere(String nom, Integer coefficient) {
+        this.nom = nom;
+        this.coefficient = (coefficient != null) ? coefficient : 1;
+    }
+
+    public Long getId() {
+        return id;
+    }
+
+    public String getNom() {
+        return nom;
+    }
+
+    public void setNom(String nom) {
+        this.nom = nom;
+    }
+
+    public Integer getCoefficient() {
+        return coefficient;
+    }
+
+    public void setCoefficient(Integer coefficient) {
+        this.coefficient = coefficient;
+    }
 }

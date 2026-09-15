@@ -29,6 +29,7 @@ public class Paiement {
 
     protected Paiement() {}
 
+
     public Paiement(Eleve eleve, Double montant, String motif, String modePaiement, LocalDate datePaiement) {
         this.eleve = eleve;
         this.montant = montant;

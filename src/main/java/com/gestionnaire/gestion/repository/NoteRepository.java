@@ -5,5 +5,6 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import java.util.List;
 
 public interface NoteRepository extends JpaRepository<Note, Long> {
-    List<Note> findByEleveIdAndTrimestreAndAnneeScolaire(Long eleveId, String trimestre, String anneeScolaire);
+    List<Note> findByEleveId(Long eleveId);
+    List<Note> findByEleveIdAndSequenceInAndAnneeScolaire(Long eleveId, List<String> sequences, String anneeScolaire);
 }

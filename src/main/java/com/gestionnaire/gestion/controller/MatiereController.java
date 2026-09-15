@@ -25,7 +25,7 @@ public class MatiereController {
 
     @PostMapping
     public MatiereResponse create(@RequestBody MatiereRequest request) {
-        Matiere matiere = new Matiere(request.nom(), request.coefficient());
+        Matiere matiere = new Matiere(request.nom());
         return toResponse(matiereRepository.save(matiere));
     }
 
@@ -35,6 +35,6 @@ public class MatiereController {
     }
 
     private MatiereResponse toResponse(Matiere m) {
-        return new MatiereResponse(m.getId(), m.getNom(), m.getCoefficient());
+        return new MatiereResponse(m.getId(), m.getNom());
     }
 }
