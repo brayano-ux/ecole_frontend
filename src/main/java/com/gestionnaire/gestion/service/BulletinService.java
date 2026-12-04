@@ -17,19 +17,22 @@ public class BulletinService {
     private final EleveRepository eleveRepository;
     private final EnseignantRepository enseignantRepository;
     private final MatiereRepository matiereRepository;
+    private final AffectationMatiereRepository affectationRepository;
 
     public BulletinService(
             NoteRepository noteRepository,
             InscriptionRepository inscriptionRepository,
             EleveRepository eleveRepository,
             EnseignantRepository enseignantRepository,
-            MatiereRepository matiereRepository
+            MatiereRepository matiereRepository,
+            AffectationMatiereRepository affectationRepository
     ) {
         this.noteRepository = noteRepository;
         this.inscriptionRepository = inscriptionRepository;
         this.eleveRepository = eleveRepository;
         this.enseignantRepository = enseignantRepository;
         this.matiereRepository = matiereRepository;
+        this.affectationRepository = affectationRepository;
     }
 
     private static final Map<String, List<String>> SEQUENCES_PAR_TRIMESTRE = Map.of(
@@ -123,7 +126,7 @@ public class BulletinService {
 
         // Calcul des rangs et extrêmes
         List<Double> moyennesClasse = inscriptionsClasse.stream()
-                .map(insc -> calculerMoyenneGenerale(insc.getEleve().getId(), sequences, anneeScolaire))
+                .map(insc -> calculerMoyenneGenerale(insc.getEleve().getId(), classe.getId(), sequences, anneeScolaire))
                 .filter(m -> m > 0)
                 .sorted(Comparator.reverseOrder())
                 .toList();
@@ -167,28 +170,41 @@ public class BulletinService {
         );
     }
 
+    /**
+     * Coefficient d'une matière pour une classe : celui de l'affectation (page "Affecter matière")
+     * s'il existe, sinon le coefficient par défaut de la matière, sinon 1.
+     */
     private int coefficientPour(Long classeId, Long matiereId) {
         if (matiereId == null) return 1;
+        if (classeId != null) {
+            Optional<Integer> coefAffectation = affectationRepository
+                    .findByClasseIdAndMatiereId(classeId, matiereId)
+                    .map(AffectationMatiere::getCoefficient);
+            if (coefAffectation.isPresent() && coefAffectation.get() != null) {
+                return coefAffectation.get();
+            }
+        }
         return matiereRepository.findById(matiereId)
                 .map(Matiere::getCoefficient)
+                .filter(Objects::nonNull)
                 .orElse(1);
     }
 
-    private double calculerMoyenneGenerale(Long eleveId, List<String> sequences, String anneeScolaire) {
+    private double calculerMoyenneGenerale(Long eleveId, Long classeId, List<String> sequences, String anneeScolaire) {
         List<Note> notes = noteRepository.findByEleveIdAndSequenceInAndAnneeScolaire(eleveId, sequences, anneeScolaire);
 
-        Map<Matiere, List<Double>> parMatiere = new HashMap<>();
+        Map<Long, List<Double>> parMatiere = new HashMap<>();
         for (Note n : notes) {
             if (n.getMatiere() != null) {
-                parMatiere.computeIfAbsent(n.getMatiere(), k -> new ArrayList<>()).add(n.getValeur());
+                parMatiere.computeIfAbsent(n.getMatiere().getId(), k -> new ArrayList<>()).add(n.getValeur());
             }
         }
 
         double totalPoints = 0;
         int totalCoef = 0;
-        for (Map.Entry<Matiere, List<Double>> entry : parMatiere.entrySet()) {
+        for (Map.Entry<Long, List<Double>> entry : parMatiere.entrySet()) {
             double moyenneMatiere = entry.getValue().stream().mapToDouble(Double::doubleValue).average().orElse(0.0);
-            int coef = entry.getKey().getCoefficient() != null ? entry.getKey().getCoefficient() : 1;
+            int coef = coefficientPour(classeId, entry.getKey());
             totalPoints += moyenneMatiere * coef;
             totalCoef += coef;
         }
