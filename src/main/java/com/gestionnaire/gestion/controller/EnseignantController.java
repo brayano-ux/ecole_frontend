@@ -21,10 +21,13 @@ public class EnseignantController {
     private final EnseignantRepository enseignantRepository;
     private final AffectationMatiereRepository affectationRepository;
     private final ClasseRepository classeRepository;
+    private final com.gestionnaire.gestion.repository.UserRepository userRepository;
 
     public EnseignantController(EnseignantRepository enseignantRepository,
                                 AffectationMatiereRepository affectationRepository,
-                                ClasseRepository classeRepository) {
+                                ClasseRepository classeRepository,
+                                com.gestionnaire.gestion.repository.UserRepository userRepository) {
+        this.userRepository = userRepository;
         this.enseignantRepository = enseignantRepository;
         this.affectationRepository = affectationRepository;
         this.classeRepository = classeRepository;
@@ -78,6 +81,9 @@ public class EnseignantController {
         Enseignant enseignant = trouver(id);
         if (!classeRepository.findByProfesseurPrincipalId(id).isEmpty()) {
             throw Erreurs.conflit("Impossible de supprimer cet enseignant : il est professeur principal d'une classe. Changez d'abord le professeur principal.");
+        }
+        if (userRepository.findByEnseignantId(id).isPresent()) {
+            throw Erreurs.conflit("Impossible de supprimer cet enseignant : un compte de connexion lui est relié. Supprimez ou modifiez d'abord ce compte.");
         }
         if (!affectationRepository.findByEnseignantId(id).isEmpty()) {
             throw Erreurs.conflit("Impossible de supprimer cet enseignant : des matières lui sont attribuées dans des classes. Réattribuez-les d'abord.");

@@ -1,5 +1,6 @@
 package com.gestionnaire.gestion.controller;
 
+import com.gestionnaire.gestion.service.Niveaux;
 import com.gestionnaire.gestion.dto.ClasseRequest;
 import com.gestionnaire.gestion.dto.ClasseResponse;
 import com.gestionnaire.gestion.dto.EleveResponse;
@@ -64,12 +65,18 @@ public class ClasseController {
     /** Niveaux distincts (ex : 6ème, 5ème...), utilisés pour les frais de scolarité. */
     @GetMapping("/niveaux")
     public List<String> niveaux() {
-        return classeRepository.findAll().stream().map(Classe::getNiveau).distinct().sorted().toList();
+        return classeRepository.findAll().stream().map(Classe::getNiveau).distinct()
+                .sorted(java.util.Comparator.comparingInt((String n) -> {
+                    int i = Niveaux.STANDARD.indexOf(n);
+                    return i < 0 ? Integer.MAX_VALUE : i;
+                }).thenComparing(java.util.Comparator.naturalOrder()))
+                .toList();
     }
+
 
     @PostMapping
     public ClasseResponse create(@Valid @RequestBody ClasseRequest request) {
-        Classe classe = new Classe(request.nom().trim(), request.niveau().trim());
+        Classe classe = new Classe(request.nom().trim(), Niveaux.normaliser(request.niveau()));
         classe.setProfesseurPrincipal(enseignant(request.professeurPrincipalId()));
         return toResponse(classeRepository.save(classe));
     }
@@ -78,7 +85,7 @@ public class ClasseController {
     public ClasseResponse update(@PathVariable Long id, @Valid @RequestBody ClasseRequest request) {
         Classe classe = trouver(id);
         classe.setNom(request.nom().trim());
-        classe.setNiveau(request.niveau().trim());
+        classe.setNiveau(Niveaux.normaliser(request.niveau()));
         classe.setProfesseurPrincipal(enseignant(request.professeurPrincipalId()));
         return toResponse(classeRepository.save(classe));
     }

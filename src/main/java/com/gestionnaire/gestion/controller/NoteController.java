@@ -5,6 +5,7 @@ import com.gestionnaire.gestion.dto.NoteResponse;
 import com.gestionnaire.gestion.entity.*;
 import com.gestionnaire.gestion.exception.Erreurs;
 import com.gestionnaire.gestion.repository.*;
+import com.gestionnaire.gestion.security.AccesEnseignant;
 import com.gestionnaire.gestion.service.AnneeService;
 import com.gestionnaire.gestion.service.CoefficientService;
 import com.gestionnaire.gestion.service.Sequences;
@@ -14,6 +15,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -27,10 +29,12 @@ public class NoteController {
     private final InscriptionRepository inscriptionRepository;
     private final CoefficientService coefficientService;
     private final AnneeService anneeService;
+    private final AccesEnseignant accesEnseignant;
 
     public NoteController(NoteRepository noteRepository, EleveRepository eleveRepository, MatiereRepository matiereRepository,
                           InscriptionRepository inscriptionRepository, CoefficientService coefficientService,
-                          AnneeService anneeService) {
+                          AnneeService anneeService, AccesEnseignant accesEnseignant) {
+        this.accesEnseignant = accesEnseignant;
         this.noteRepository = noteRepository;
         this.eleveRepository = eleveRepository;
         this.matiereRepository = matiereRepository;
@@ -49,7 +53,9 @@ public class NoteController {
     ) {
         String annee = anneeService.libelle(anneeScolaire);
         Contexte ctx = contexte(annee);
+        Set<Long> classesAutorisees = accesEnseignant.classesAutorisees();
         return noteRepository.findByAnneeScolaire(annee).stream()
+                .filter(n -> classesAutorisees == null || classesAutorisees.contains(ctx.classeId(n)))
                 .filter(n -> classeId == null || classeId.equals(ctx.classeId(n)))
                 .filter(n -> sequence == null || sequence.isBlank() || n.getSequence().equals(sequence))
                 .filter(n -> nom == null || nom.isBlank() || nomCorrespond(n, nom))
@@ -63,7 +69,10 @@ public class NoteController {
     @GetMapping("/eleve/{eleveId}")
     public List<NoteResponse> getByEleve(@PathVariable Long eleveId) {
         Map<String, Contexte> parAnnee = new java.util.HashMap<>();
+        Set<Long> classesAutorisees = accesEnseignant.classesAutorisees();
         return noteRepository.findByEleveId(eleveId).stream()
+                .filter(n -> classesAutorisees == null
+                        || classesAutorisees.contains(parAnnee.computeIfAbsent(n.getAnneeScolaire(), this::contexte).classeId(n)))
                 .map(n -> toResponse(n, parAnnee.computeIfAbsent(n.getAnneeScolaire(), this::contexte)))
                 .toList();
     }
@@ -77,6 +86,7 @@ public class NoteController {
     @PutMapping("/{id}")
     public NoteResponse update(@PathVariable Long id, @Valid @RequestBody NoteRequest request) {
         Note existante = noteRepository.findById(id).orElseThrow(() -> Erreurs.introuvable("Note introuvable."));
+        verifierAcces(existante.getEleve(), existante.getMatiere(), existante.getAnneeScolaire());
         Note valeurs = valider(request, id);
         existante.setEleve(valeurs.getEleve());
         existante.setMatiere(valeurs.getMatiere());
@@ -88,7 +98,16 @@ public class NoteController {
 
     @DeleteMapping("/{id}")
     public void delete(@PathVariable Long id) {
-        noteRepository.delete(noteRepository.findById(id).orElseThrow(() -> Erreurs.introuvable("Note introuvable.")));
+        Note note = noteRepository.findById(id).orElseThrow(() -> Erreurs.introuvable("Note introuvable."));
+        verifierAcces(note.getEleve(), note.getMatiere(), note.getAnneeScolaire());
+        noteRepository.delete(note);
+    }
+
+    /** Un enseignant ne modifie que les notes de ses matières dans ses classes. */
+    private void verifierAcces(Eleve eleve, Matiere matiere, String annee) {
+        Classe classe = inscriptionRepository.findByEleveIdAndAnneeScolaire(eleve.getId(), annee)
+                .map(Inscription::getClasse).orElse(null);
+        accesEnseignant.verifierNote(classe, matiere);
     }
 
     /** Contrôles communs à la création et à la modification ; renvoie une note non enregistrée. */
@@ -104,6 +123,7 @@ public class NoteController {
         if (inscriptionRepository.findByEleveIdAndAnneeScolaire(eleve.getId(), annee).isEmpty()) {
             throw Erreurs.invalide(eleve.getPrenom() + " " + eleve.getNom() + " n'est inscrit(e) dans aucune classe pour " + annee + ".");
         }
+        verifierAcces(eleve, matiere, annee);
         noteRepository.findByEleveIdAndMatiereIdAndSequenceAndAnneeScolaire(eleve.getId(), matiere.getId(), request.sequence(), annee)
                 .filter(n -> !n.getId().equals(idActuel))
                 .ifPresent(n -> {

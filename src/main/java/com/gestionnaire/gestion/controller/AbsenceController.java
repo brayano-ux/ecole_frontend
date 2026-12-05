@@ -8,6 +8,7 @@ import com.gestionnaire.gestion.exception.Erreurs;
 import com.gestionnaire.gestion.repository.AbsenceRepository;
 import com.gestionnaire.gestion.repository.AnneeScolaireRepository;
 import com.gestionnaire.gestion.repository.InscriptionRepository;
+import com.gestionnaire.gestion.security.AccesEnseignant;
 import com.gestionnaire.gestion.service.AnneeService;
 import jakarta.validation.Valid;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,9 +28,12 @@ public class AbsenceController {
     private final InscriptionRepository inscriptionRepository;
     private final AnneeScolaireRepository anneeRepository;
     private final AnneeService anneeService;
+    private final AccesEnseignant accesEnseignant;
 
     public AbsenceController(AbsenceRepository absenceRepository, InscriptionRepository inscriptionRepository,
-                             AnneeScolaireRepository anneeRepository, AnneeService anneeService) {
+                             AnneeScolaireRepository anneeRepository, AnneeService anneeService,
+                             AccesEnseignant accesEnseignant) {
+        this.accesEnseignant = accesEnseignant;
         this.absenceRepository = absenceRepository;
         this.inscriptionRepository = inscriptionRepository;
         this.anneeRepository = anneeRepository;
@@ -45,8 +49,11 @@ public class AbsenceController {
                                        @RequestParam(required = false) LocalDate au) {
         String annee = anneeService.libelle(anneeScolaire);
         Map<Long, Inscription> inscriptions = inscriptionsParEleve(annee);
+        Set<Long> classesAutorisees = accesEnseignant.classesAutorisees();
         return absenceRepository.findByAnneeScolaire(annee).stream()
                 .filter(a -> eleveId == null || eleveId.equals(a.getEleve().getId()))
+                .filter(a -> classesAutorisees == null || (inscriptions.containsKey(a.getEleve().getId())
+                        && classesAutorisees.contains(inscriptions.get(a.getEleve().getId()).getClasse().getId())))
                 .filter(a -> classeId == null || (inscriptions.containsKey(a.getEleve().getId())
                         && classeId.equals(inscriptions.get(a.getEleve().getId()).getClasse().getId())))
                 .filter(a -> du == null || !a.getDate().isBefore(du))
@@ -60,6 +67,7 @@ public class AbsenceController {
     /** Feuille d'appel : tous les élèves de la classe, avec l'absence déjà saisie ce jour-là. */
     @GetMapping("/appel")
     public List<LigneAppel> feuilleAppel(@RequestParam Long classeId, @RequestParam LocalDate date) {
+        accesEnseignant.verifierClasse(classeId);
         String annee = anneeDe(date).getLibelle();
         return inscriptionRepository.findByClasseIdAndAnneeScolaire(classeId, annee).stream()
                 .map(Inscription::getEleve)
@@ -74,6 +82,7 @@ public class AbsenceController {
     @PostMapping("/appel")
     @Transactional
     public List<LigneAppel> enregistrerAppel(@Valid @RequestBody AppelRequest request) {
+        accesEnseignant.verifierClasse(request.classeId());
         AnneeScolaire annee = anneeDe(request.date());
         if (request.date().isAfter(LocalDate.now())) {
             throw Erreurs.invalide("Impossible de saisir des absences pour une date future.");
@@ -113,6 +122,7 @@ public class AbsenceController {
     @PutMapping("/{id}")
     public AbsenceResponse modifier(@PathVariable Long id, @Valid @RequestBody AbsenceModification request) {
         Absence a = absenceRepository.findById(id).orElseThrow(() -> Erreurs.introuvable("Absence introuvable."));
+        verifierAcces(a);
         a.setHeures(request.heures());
         a.setJustifiee(Boolean.TRUE.equals(request.justifiee()));
         a.setMotif(request.motif());
@@ -122,7 +132,14 @@ public class AbsenceController {
 
     @DeleteMapping("/{id}")
     public void supprimer(@PathVariable Long id) {
-        absenceRepository.delete(absenceRepository.findById(id).orElseThrow(() -> Erreurs.introuvable("Absence introuvable.")));
+        Absence a = absenceRepository.findById(id).orElseThrow(() -> Erreurs.introuvable("Absence introuvable."));
+        verifierAcces(a);
+        absenceRepository.delete(a);
+    }
+
+    private void verifierAcces(Absence a) {
+        accesEnseignant.verifierClasse(inscriptionRepository.findByEleveIdAndAnneeScolaire(a.getEleve().getId(), a.getAnneeScolaire())
+                .map(i -> i.getClasse().getId()).orElse(null));
     }
 
     private AnneeScolaire anneeDe(LocalDate date) {

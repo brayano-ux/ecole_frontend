@@ -23,6 +23,11 @@ public class User {
     @Column(nullable = false)
     private Role role;
 
+    /** Fiche enseignant reliée (comptes ENSEIGNANT uniquement) : limite la saisie à ses classes et matières. */
+    @OneToOne
+    @JoinColumn(name = "enseignant_id", unique = true)
+    private Enseignant enseignant;
+
     protected User() {}
 
     public User(String nom, String email, String motDePasse, Role role) {
@@ -42,4 +47,6 @@ public class User {
     public void setEmail(String email) { this.email = email; }
     public void setMotDePasse(String motDePasse) { this.motDePasse = motDePasse; }
     public void setRole(Role role) { this.role = role; }
+    public Enseignant getEnseignant() { return enseignant; }
+    public void setEnseignant(Enseignant enseignant) { this.enseignant = enseignant; }
 }

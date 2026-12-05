@@ -1,9 +1,11 @@
 package com.gestionnaire.gestion.controller;
 
 import com.gestionnaire.gestion.dto.CompteDtos.*;
+import com.gestionnaire.gestion.entity.Enseignant;
 import com.gestionnaire.gestion.entity.Role;
 import com.gestionnaire.gestion.entity.User;
 import com.gestionnaire.gestion.exception.Erreurs;
+import com.gestionnaire.gestion.repository.EnseignantRepository;
 import com.gestionnaire.gestion.repository.UserRepository;
 import com.gestionnaire.gestion.security.UtilisateurCourant;
 import jakarta.validation.Valid;
@@ -21,12 +23,14 @@ public class CompteController {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final UtilisateurCourant utilisateurCourant;
+    private final EnseignantRepository enseignantRepository;
 
     public CompteController(UserRepository userRepository, PasswordEncoder passwordEncoder,
-                            UtilisateurCourant utilisateurCourant) {
+                            UtilisateurCourant utilisateurCourant, EnseignantRepository enseignantRepository) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.utilisateurCourant = utilisateurCourant;
+        this.enseignantRepository = enseignantRepository;
     }
 
     @GetMapping
@@ -44,6 +48,7 @@ public class CompteController {
             throw Erreurs.conflit("Un compte existe déjà avec cet email.");
         }
         User user = new User(request.nom().trim(), email, passwordEncoder.encode(request.motDePasse()), request.role());
+        user.setEnseignant(ficheEnseignant(request.role(), request.enseignantId(), null));
         return toResponse(userRepository.save(user));
     }
 
@@ -62,6 +67,7 @@ public class CompteController {
         user.setNom(request.nom().trim());
         user.setEmail(email);
         user.setRole(request.role());
+        user.setEnseignant(ficheEnseignant(request.role(), request.enseignantId(), id));
         return toResponse(userRepository.save(user));
     }
 
@@ -85,11 +91,29 @@ public class CompteController {
         userRepository.delete(user);
     }
 
+    /** Un compte ENSEIGNANT doit être relié à une fiche enseignant, et une fiche à un seul compte. */
+    private Enseignant ficheEnseignant(Role role, Long enseignantId, Long compteId) {
+        if (role != Role.ENSEIGNANT) {
+            return null;
+        }
+        if (enseignantId == null) {
+            throw Erreurs.invalide("Choisissez la fiche enseignant à relier à ce compte.");
+        }
+        Enseignant fiche = enseignantRepository.findById(enseignantId)
+                .orElseThrow(() -> Erreurs.invalide("Fiche enseignant introuvable."));
+        userRepository.findByEnseignantId(enseignantId)
+                .filter(autre -> !autre.getId().equals(compteId))
+                .ifPresent(autre -> {
+                    throw Erreurs.conflit(fiche.getPrenom() + " " + fiche.getNom() + " a déjà un compte (" + autre.getEmail() + ").");
+                });
+        return fiche;
+    }
+
     private User trouver(Long id) {
         return userRepository.findById(id).orElseThrow(() -> Erreurs.introuvable("Compte introuvable."));
     }
 
     private CompteResponse toResponse(User u) {
-        return new CompteResponse(u.getId(), u.getNom(), u.getEmail(), u.getRole().name());
+        return CompteResponse.de(u);
     }
 }

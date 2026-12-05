@@ -38,7 +38,7 @@ public class FraisController {
     @PutMapping
     public FraisResponse definir(@Valid @RequestBody FraisRequest request) {
         String annee = anneeService.libelle(request.anneeScolaire());
-        String niveau = request.niveau().trim();
+        String niveau = com.gestionnaire.gestion.service.Niveaux.normaliser(request.niveau());
         FraisScolarite frais = fraisRepository.findByAnneeScolaireAndNiveau(annee, niveau)
                 .orElseGet(() -> new FraisScolarite(annee, niveau, request.montant()));
         frais.setMontant(request.montant());

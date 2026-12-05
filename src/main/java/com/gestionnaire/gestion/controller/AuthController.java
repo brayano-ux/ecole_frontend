@@ -54,7 +54,7 @@ public class AuthController {
     @GetMapping("/me")
     public CompteResponse moi() {
         User u = utilisateurCourant.compte();
-        return new CompteResponse(u.getId(), u.getNom(), u.getEmail(), u.getRole().name());
+        return CompteResponse.de(u);
     }
 
     /** Changement de son propre mot de passe. */

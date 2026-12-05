@@ -32,6 +32,7 @@ public class FraisScolarite {
     public Long getId() { return id; }
     public String getAnneeScolaire() { return anneeScolaire; }
     public String getNiveau() { return niveau; }
+    public void setNiveau(String niveau) { this.niveau = niveau; }
     public Double getMontant() { return montant; }
     public void setMontant(Double montant) { this.montant = montant; }
 }
