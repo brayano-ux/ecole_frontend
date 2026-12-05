@@ -9,6 +9,7 @@ import java.util.Optional;
 public interface AffectationMatiereRepository extends JpaRepository<AffectationMatiere, Long> {
     List<AffectationMatiere> findByClasseId(Long classeId);
     List<AffectationMatiere> findByEnseignantId(Long enseignantId);
+    List<AffectationMatiere> findByMatiereId(Long matiereId);
     Optional<AffectationMatiere> findByClasseIdAndMatiereId(Long classeId, Long matiereId);
     boolean existsByMatiereId(Long matiereId);
     boolean existsByClasseId(Long classeId);

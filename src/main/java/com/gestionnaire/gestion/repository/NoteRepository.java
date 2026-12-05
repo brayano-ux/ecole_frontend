@@ -13,4 +13,5 @@ public interface NoteRepository extends JpaRepository<Note, Long> {
     Optional<Note> findByEleveIdAndMatiereIdAndSequenceAndAnneeScolaire(Long eleveId, Long matiereId, String sequence, String anneeScolaire);
     boolean existsByEleveId(Long eleveId);
     boolean existsByMatiereId(Long matiereId);
+    List<Note> findByMatiereId(Long matiereId);
 }
