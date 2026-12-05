@@ -79,7 +79,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/**").authenticated()
                         .requestMatchers("/api/**").hasAnyRole(ADMIN, DIRECTEUR, SECRETAIRE)
 
-                        .anyRequest().authenticated()
+                        // Pages de l'application (HTML/JS/CSS) : publiques, l'API reste protégée ci-dessus
+                        .anyRequest().permitAll()
                 )
                 .exceptionHandling(e -> e.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
