@@ -1,10 +1,12 @@
 package com.gestionnaire.gestion.dto;
 
+import jakarta.validation.constraints.NotNull;
+
 import java.time.LocalDate;
 
 public record InscriptionRequest(
-        Long eleveId,
-        Long classeId,
+        @NotNull(message = "L'élève est obligatoire.") Long eleveId,
+        @NotNull(message = "La classe est obligatoire.") Long classeId,
         String anneeScolaire,
         LocalDate dateInscription,
         Boolean redoublant

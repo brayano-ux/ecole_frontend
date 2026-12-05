@@ -3,10 +3,19 @@ package com.gestionnaire.gestion.controller;
 import com.gestionnaire.gestion.dto.NoteRequest;
 import com.gestionnaire.gestion.dto.NoteResponse;
 import com.gestionnaire.gestion.entity.*;
+import com.gestionnaire.gestion.exception.Erreurs;
 import com.gestionnaire.gestion.repository.*;
+import com.gestionnaire.gestion.service.AnneeService;
+import com.gestionnaire.gestion.service.CoefficientService;
+import com.gestionnaire.gestion.service.Sequences;
+import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @RestController
 @RequestMapping("/api/notes")
@@ -16,101 +25,124 @@ public class NoteController {
     private final EleveRepository eleveRepository;
     private final MatiereRepository matiereRepository;
     private final InscriptionRepository inscriptionRepository;
-    private final AffectationMatiereRepository affectationRepository;
+    private final CoefficientService coefficientService;
+    private final AnneeService anneeService;
 
-    public NoteController(
-            NoteRepository noteRepository,
-            EleveRepository eleveRepository,
-            MatiereRepository matiereRepository,
-            InscriptionRepository inscriptionRepository,
-            AffectationMatiereRepository affectationRepository
-    ) {
+    public NoteController(NoteRepository noteRepository, EleveRepository eleveRepository, MatiereRepository matiereRepository,
+                          InscriptionRepository inscriptionRepository, CoefficientService coefficientService,
+                          AnneeService anneeService) {
         this.noteRepository = noteRepository;
         this.eleveRepository = eleveRepository;
         this.matiereRepository = matiereRepository;
         this.inscriptionRepository = inscriptionRepository;
-        this.affectationRepository = affectationRepository;
+        this.coefficientService = coefficientService;
+        this.anneeService = anneeService;
     }
 
+    /** Notes de l'année (courante par défaut), filtrables par classe, séquence et nom d'élève. */
     @GetMapping
     public List<NoteResponse> getAll(
             @RequestParam(required = false) Long classeId,
             @RequestParam(required = false) String sequence,
-            @RequestParam(required = false) String nom
+            @RequestParam(required = false) String nom,
+            @RequestParam(required = false) String anneeScolaire
     ) {
-        return noteRepository.findAll().stream()
-                .filter(n -> classeId == null || classeIdDe(n) != null && classeIdDe(n).equals(classeId))
-                .filter(n -> sequence == null || n.getSequence().equals(sequence))
+        String annee = anneeService.libelle(anneeScolaire);
+        Contexte ctx = contexte(annee);
+        return noteRepository.findByAnneeScolaire(annee).stream()
+                .filter(n -> classeId == null || classeId.equals(ctx.classeId(n)))
+                .filter(n -> sequence == null || sequence.isBlank() || n.getSequence().equals(sequence))
                 .filter(n -> nom == null || nom.isBlank() || nomCorrespond(n, nom))
-                .map(this::toResponse)
+                .sorted(Comparator.comparing((Note n) -> n.getEleve().getNom())
+                        .thenComparing(n -> n.getMatiere().getNom())
+                        .thenComparing(Note::getSequence))
+                .map(n -> toResponse(n, ctx))
                 .toList();
     }
 
     @GetMapping("/eleve/{eleveId}")
     public List<NoteResponse> getByEleve(@PathVariable Long eleveId) {
+        Map<String, Contexte> parAnnee = new java.util.HashMap<>();
         return noteRepository.findByEleveId(eleveId).stream()
-                .map(this::toResponse)
+                .map(n -> toResponse(n, parAnnee.computeIfAbsent(n.getAnneeScolaire(), this::contexte)))
                 .toList();
     }
 
     @PostMapping
-    public NoteResponse create(@RequestBody NoteRequest request) {
-        if (request.eleveId() == null || request.eleveId() <= 0) {
-            throw new RuntimeException("Veuillez sélectionner un élève valide.");
-        }
+    public NoteResponse create(@Valid @RequestBody NoteRequest request) {
+        Note note = valider(request, null);
+        return toResponse(noteRepository.save(note), contexte(note.getAnneeScolaire()));
+    }
 
-        Eleve eleve = eleveRepository.findById(request.eleveId())
-                .orElseThrow(() -> new RuntimeException("Élève introuvable"));
-        Matiere matiere = matiereRepository.findById(request.matiereId())
-                .orElseThrow(() -> new RuntimeException("Matière introuvable"));
-
-        Note note = new Note(eleve, matiere, request.valeur(), request.sequence(), request.anneeScolaire());
-        return toResponse(noteRepository.save(note));
+    @PutMapping("/{id}")
+    public NoteResponse update(@PathVariable Long id, @Valid @RequestBody NoteRequest request) {
+        Note existante = noteRepository.findById(id).orElseThrow(() -> Erreurs.introuvable("Note introuvable."));
+        Note valeurs = valider(request, id);
+        existante.setEleve(valeurs.getEleve());
+        existante.setMatiere(valeurs.getMatiere());
+        existante.setValeur(valeurs.getValeur());
+        existante.setSequence(valeurs.getSequence());
+        existante.setAnneeScolaire(valeurs.getAnneeScolaire());
+        return toResponse(noteRepository.save(existante), contexte(existante.getAnneeScolaire()));
     }
 
     @DeleteMapping("/{id}")
     public void delete(@PathVariable Long id) {
-        noteRepository.deleteById(id);
+        noteRepository.delete(noteRepository.findById(id).orElseThrow(() -> Erreurs.introuvable("Note introuvable.")));
     }
 
-    private Inscription trouverInscription(Note n) {
-        return inscriptionRepository.findAll().stream()
-                .filter(i -> i.getEleve().getId().equals(n.getEleve().getId())
-                        && i.getAnneeScolaire().equals(n.getAnneeScolaire()))
-                .findFirst()
-                .orElse(null);
-    }
-
-    private Long classeIdDe(Note n) {
-        Inscription i = trouverInscription(n);
-        return i != null ? i.getClasse().getId() : null;
+    /** Contrôles communs à la création et à la modification ; renvoie une note non enregistrée. */
+    private Note valider(NoteRequest request, Long idActuel) {
+        if (!Sequences.estValide(request.sequence())) {
+            throw Erreurs.invalide("Séquence invalide : choisissez entre Séquence 1 et Séquence 6.");
+        }
+        String annee = anneeService.libelle(request.anneeScolaire());
+        Eleve eleve = eleveRepository.findById(request.eleveId())
+                .orElseThrow(() -> Erreurs.invalide("Élève introuvable."));
+        Matiere matiere = matiereRepository.findById(request.matiereId())
+                .orElseThrow(() -> Erreurs.invalide("Matière introuvable."));
+        if (inscriptionRepository.findByEleveIdAndAnneeScolaire(eleve.getId(), annee).isEmpty()) {
+            throw Erreurs.invalide(eleve.getPrenom() + " " + eleve.getNom() + " n'est inscrit(e) dans aucune classe pour " + annee + ".");
+        }
+        noteRepository.findByEleveIdAndMatiereIdAndSequenceAndAnneeScolaire(eleve.getId(), matiere.getId(), request.sequence(), annee)
+                .filter(n -> !n.getId().equals(idActuel))
+                .ifPresent(n -> {
+                    throw Erreurs.conflit("Une note de " + matiere.getNom() + " existe déjà pour " + eleve.getPrenom() + " "
+                            + eleve.getNom() + " en " + request.sequence() + " (" + n.getValeur() + "/20). Modifiez-la plutôt que d'en créer une seconde.");
+                });
+        return new Note(eleve, matiere, request.valeur(), request.sequence(), annee);
     }
 
     private boolean nomCorrespond(Note n, String nom) {
         String nomComplet = (n.getEleve().getPrenom() + " " + n.getEleve().getNom()).toLowerCase();
-        return nomComplet.contains(nom.toLowerCase());
+        return nomComplet.contains(nom.toLowerCase().trim());
     }
 
-    private NoteResponse toResponse(Note n) {
-        Inscription inscription = trouverInscription(n);
-        String classeNom = inscription != null ? inscription.getClasse().getNom() : "—";
+    /** Inscriptions de l'année et coefficients chargés une seule fois pour toute la liste. */
+    private Contexte contexte(String annee) {
+        Map<Long, Inscription> inscriptions = inscriptionRepository.findByAnneeScolaire(annee).stream()
+                .collect(Collectors.toMap(i -> i.getEleve().getId(), Function.identity(), (a, b) -> a));
+        return new Contexte(inscriptions, coefficientService.table());
+    }
 
-        Integer coefficient = 1; // valeur de repli si aucune affectation n'existe
-        if (inscription != null) {
-            coefficient = affectationRepository
-                    .findByClasseIdAndMatiereId(inscription.getClasse().getId(), n.getMatiere().getId())
-                    .map(AffectationMatiere::getCoefficient)
-                    .orElse(1);
+    private record Contexte(Map<Long, Inscription> inscriptions, CoefficientService.Table coefficients) {
+        Long classeId(Note n) {
+            Inscription i = inscriptions.get(n.getEleve().getId());
+            return i != null ? i.getClasse().getId() : null;
         }
+    }
 
+    private NoteResponse toResponse(Note n, Contexte ctx) {
+        Inscription inscription = ctx.inscriptions().get(n.getEleve().getId());
+        Long classeId = inscription != null ? inscription.getClasse().getId() : null;
         return new NoteResponse(
                 n.getId(),
                 n.getEleve().getId(),
                 n.getEleve().getPrenom() + " " + n.getEleve().getNom(),
-                classeNom,
+                inscription != null ? inscription.getClasse().getNom() : "—",
                 n.getMatiere().getId(),
                 n.getMatiere().getNom(),
-                coefficient,
+                ctx.coefficients().coefficient(classeId, n.getMatiere()),
                 n.getValeur(),
                 n.getSequence(),
                 n.getAnneeScolaire()

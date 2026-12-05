@@ -3,24 +3,36 @@ package com.gestionnaire.gestion.security;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import javax.crypto.SecretKey;
+import java.nio.charset.StandardCharsets;
 import java.util.Date;
 
 @Service
 public class JwtService {
 
-    private final SecretKey key = Keys.hmacShaKeyFor(
-            "TA_CLE_SECRETE_TRES_LONGUE_MINIMUM_32_CARACTERES".getBytes()
-    );
+    private final SecretKey key;
+    private final long dureeMillis;
+
+    public JwtService(
+            @Value("${app.jwt.secret}") String secret,
+            @Value("${app.jwt.expiration-heures:8}") long expirationHeures
+    ) {
+        if (secret == null || secret.getBytes(StandardCharsets.UTF_8).length < 32) {
+            throw new IllegalStateException("app.jwt.secret (JWT_SECRET) doit contenir au moins 32 caractères.");
+        }
+        this.key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+        this.dureeMillis = expirationHeures * 3600 * 1000;
+    }
 
     public String generateToken(Long userId, String role) {
         return Jwts.builder()
                 .subject(userId.toString())
                 .claim("role", role)
                 .issuedAt(new Date())
-                .expiration(new Date(System.currentTimeMillis() + 8 * 3600 * 1000))
+                .expiration(new Date(System.currentTimeMillis() + dureeMillis))
                 .signWith(key)
                 .compact();
     }

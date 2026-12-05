@@ -2,8 +2,13 @@ package com.gestionnaire.gestion.entity;
 
 import jakarta.persistence.*;
 
+/**
+ * Informations du conseil de classe pour un élève et un trimestre (absences, discipline,
+ * appréciation, décision) et le dernier PDF généré. Un seul bulletin par élève, trimestre et année.
+ */
 @Entity
-@Table(name = "bulletins")
+@Table(name = "bulletins", uniqueConstraints = @UniqueConstraint(
+        name = "uk_bulletin_eleve_trimestre_annee", columnNames = {"eleve_id", "trimestre", "annee_scolaire"}))
 public class Bulletin {
 
     @Id
@@ -44,12 +49,16 @@ public class Bulletin {
 
     protected Bulletin() {}
 
-    public Bulletin(Eleve eleve, String trimestre, String anneeScolaire, Integer absencesJustifiees,
-                    Integer absencesNonJustifiees, Integer retards, String discipline,
-                    String appreciationGenerale, String decision) {
+    public Bulletin(Eleve eleve, String trimestre, String anneeScolaire) {
         this.eleve = eleve;
         this.trimestre = trimestre;
         this.anneeScolaire = anneeScolaire;
+    }
+
+    public Bulletin(Eleve eleve, String trimestre, String anneeScolaire, Integer absencesJustifiees,
+                    Integer absencesNonJustifiees, Integer retards, String discipline,
+                    String appreciationGenerale, String decision) {
+        this(eleve, trimestre, anneeScolaire);
         this.absencesJustifiees = absencesJustifiees;
         this.absencesNonJustifiees = absencesNonJustifiees;
         this.retards = retards;
@@ -69,5 +78,12 @@ public class Bulletin {
     public String getAppreciationGenerale() { return appreciationGenerale; }
     public String getDecision() { return decision; }
     public byte[] getPdfData() { return pdfData; }
+
+    public void setAbsencesJustifiees(Integer absencesJustifiees) { this.absencesJustifiees = absencesJustifiees; }
+    public void setAbsencesNonJustifiees(Integer absencesNonJustifiees) { this.absencesNonJustifiees = absencesNonJustifiees; }
+    public void setRetards(Integer retards) { this.retards = retards; }
+    public void setDiscipline(String discipline) { this.discipline = discipline; }
+    public void setAppreciationGenerale(String appreciationGenerale) { this.appreciationGenerale = appreciationGenerale; }
+    public void setDecision(String decision) { this.decision = decision; }
     public void setPdfData(byte[] pdfData) { this.pdfData = pdfData; }
 }

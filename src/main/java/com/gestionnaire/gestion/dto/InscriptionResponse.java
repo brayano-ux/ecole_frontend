@@ -9,5 +9,6 @@ public record InscriptionResponse(
         Long classeId,
         String classeNom,
         String anneeScolaire,
-        LocalDate dateInscription
+        LocalDate dateInscription,
+        Boolean redoublant
 ) {}

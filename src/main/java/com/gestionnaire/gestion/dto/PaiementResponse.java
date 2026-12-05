@@ -9,5 +9,6 @@ public record PaiementResponse(
         Double montant,
         String motif,
         String modePaiement,
-        LocalDate datePaiement
+        LocalDate datePaiement,
+        String anneeScolaire
 ) {}

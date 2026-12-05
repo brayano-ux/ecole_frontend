@@ -27,6 +27,10 @@ public class Paiement {
     @Column(name = "date_paiement", nullable = false)
     private LocalDate datePaiement;
 
+    // Année scolaire à laquelle le paiement est rattaché (ex : "2026-2027")
+    @Column(name = "annee_scolaire", length = 9)
+    private String anneeScolaire;
+
     protected Paiement() {}
 
 
@@ -44,6 +48,8 @@ public class Paiement {
     public String getMotif() { return motif; }
     public String getModePaiement() { return modePaiement; }
     public LocalDate getDatePaiement() { return datePaiement; }
+    public String getAnneeScolaire() { return anneeScolaire; }
+    public void setAnneeScolaire(String anneeScolaire) { this.anneeScolaire = anneeScolaire; }
 
     public void setEleve(Eleve eleve) { this.eleve = eleve; }
     public void setMontant(Double montant) { this.montant = montant; }

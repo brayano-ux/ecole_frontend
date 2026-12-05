@@ -3,7 +3,8 @@ package com.gestionnaire.gestion.entity;
 import jakarta.persistence.*;
 
 @Entity
-@Table(name = "notes")
+@Table(name = "notes", uniqueConstraints = @UniqueConstraint(
+        name = "uk_note_eleve_matiere_sequence", columnNames = {"eleve_id", "matiere_id", "sequence", "annee_scolaire"}))
 public class Note {
 
     @Id
@@ -22,7 +23,7 @@ public class Note {
     private Double valeur;
 
     @Column(nullable = false)
-    private String sequence; // "Séquence 1" à "Séquence 5"
+    private String sequence; // "Séquence 1" à "Séquence 6"
 
     @Column(name = "annee_scolaire", nullable = false)
     private String anneeScolaire;
