@@ -41,4 +41,11 @@ public class AffectationMatiere {
     public Enseignant getEnseignant() { return enseignant; }
     public void setCoefficient(Integer coefficient) { this.coefficient = coefficient; }
     public void setEnseignant(Enseignant enseignant) { this.enseignant = enseignant; }
+
+    /** Compétence évaluée dans cette classe (affichée sur le bulletin), facultative. */
+    @Column(name = "competence", length = 500)
+    private String competence;
+
+    public String getCompetence() { return competence; }
+    public void setCompetence(String competence) { this.competence = competence; }
 }

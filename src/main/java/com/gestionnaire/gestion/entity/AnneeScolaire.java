@@ -84,6 +84,38 @@ public class AnneeScolaire {
         };
     }
 
+    /**
+     * Début de la période d'un bulletin : un trimestre, ou une séquence
+     * (1re séquence = 1re moitié du trimestre, 2e séquence = 2e moitié).
+     */
+    public LocalDate debutPeriode(String periode) {
+        String trimestre = com.gestionnaire.gestion.service.Sequences.estTrimestre(periode)
+                ? periode : com.gestionnaire.gestion.service.Sequences.trimestreDe(periode);
+        if (trimestre == null) return dateDebut;
+        if (trimestre.equals(periode) || premiereSequence(periode)) return debutTrimestre(trimestre);
+        return milieu(trimestre).plusDays(1);
+    }
+
+    public LocalDate finPeriode(String periode) {
+        String trimestre = com.gestionnaire.gestion.service.Sequences.estTrimestre(periode)
+                ? periode : com.gestionnaire.gestion.service.Sequences.trimestreDe(periode);
+        if (trimestre == null) return dateFin;
+        if (trimestre.equals(periode) || !premiereSequence(periode)) return finTrimestre(trimestre);
+        return milieu(trimestre);
+    }
+
+    private static boolean premiereSequence(String sequence) {
+        // Séquences 1, 3, 5 ouvrent leur trimestre
+        char dernier = sequence.charAt(sequence.length() - 1);
+        return dernier == '1' || dernier == '3' || dernier == '5';
+    }
+
+    private LocalDate milieu(String trimestre) {
+        LocalDate debut = debutTrimestre(trimestre);
+        long jours = java.time.temporal.ChronoUnit.DAYS.between(debut, finTrimestre(trimestre));
+        return debut.plusDays(jours / 2);
+    }
+
     public Long getId() { return id; }
     public String getLibelle() { return libelle; }
     public LocalDate getDateDebut() { return dateDebut; }

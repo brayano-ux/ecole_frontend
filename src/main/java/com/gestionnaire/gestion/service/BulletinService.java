@@ -3,6 +3,7 @@ package com.gestionnaire.gestion.service;
 import com.gestionnaire.gestion.dto.BulletinDtos.BulletinInfos;
 import com.gestionnaire.gestion.dto.BulletinDtos.LigneDecision;
 import com.gestionnaire.gestion.dto.BulletinResponse;
+import com.gestionnaire.gestion.dto.BulletinResponse.*;
 import com.gestionnaire.gestion.dto.CompletBulletinRequest;
 import com.gestionnaire.gestion.entity.*;
 import com.gestionnaire.gestion.exception.Erreurs;
@@ -14,8 +15,25 @@ import java.time.LocalDate;
 import java.util.*;
 import java.util.stream.Collectors;
 
+/**
+ * Calcul des bulletins par période :
+ *  - Séquence N : la note de la séquence ;
+ *  - Trimestre N : moyenne des deux séquences du trimestre (une colonne par séquence) ;
+ *  - Annuel : moyenne des trois trimestres (une colonne par trimestre).
+ * Pour chaque matière : moyenne × coefficient de la classe, rang, moyennes min/max de la classe, cote.
+ */
 @Service
 public class BulletinService {
+
+    public static final String ANNUEL = "Annuel";
+
+    /** Ordre et libellés des groupes de matières sur le bulletin. */
+    public static final Map<String, String> GROUPES = new LinkedHashMap<>();
+    static {
+        GROUPES.put("LITTERAIRE", "MATIÈRES LITTÉRAIRES");
+        GROUPES.put("SCIENTIFIQUE", "MATIÈRES SCIENTIFIQUES");
+        GROUPES.put("COMPLEMENTAIRE", "MATIÈRES COMPLÉMENTAIRES");
+    }
 
     private final NoteRepository noteRepository;
     private final InscriptionRepository inscriptionRepository;
@@ -25,11 +43,13 @@ public class BulletinService {
     private final AbsenceRepository absenceRepository;
     private final CoefficientService coefficientService;
     private final AnneeService anneeService;
+    private final EtablissementRepository etablissementRepository;
 
     public BulletinService(NoteRepository noteRepository, InscriptionRepository inscriptionRepository,
                            EleveRepository eleveRepository, EnseignantRepository enseignantRepository,
                            BulletinRepository bulletinRepository, AbsenceRepository absenceRepository,
-                           CoefficientService coefficientService, AnneeService anneeService) {
+                           CoefficientService coefficientService, AnneeService anneeService,
+                           EtablissementRepository etablissementRepository) {
         this.noteRepository = noteRepository;
         this.inscriptionRepository = inscriptionRepository;
         this.eleveRepository = eleveRepository;
@@ -38,15 +58,55 @@ public class BulletinService {
         this.absenceRepository = absenceRepository;
         this.coefficientService = coefficientService;
         this.anneeService = anneeService;
+        this.etablissementRepository = etablissementRepository;
+    }
+
+    // ------------------------------------------------------------------ périodes
+
+    /** Colonnes de notes d'une période : chaque colonne regroupe une ou plusieurs séquences. */
+    private record Colonne(String libelle, List<String> sequences) {}
+
+    private static List<Colonne> colonnes(String periode) {
+        if (ANNUEL.equals(periode)) {
+            return Sequences.TRIMESTRES.stream()
+                    .map(t -> new Colonne(t.replace("Trimestre", "Trim."), Sequences.PAR_TRIMESTRE.get(t)))
+                    .toList();
+        }
+        List<String> sequences = Sequences.sequencesDe(periode);
+        if (sequences == null) {
+            throw Erreurs.invalide("Période invalide : " + periode + " (choisissez une séquence, un trimestre ou l'année).");
+        }
+        return sequences.stream().map(s -> new Colonne(s.replace("Séquence", "Séq."), List.of(s))).toList();
+    }
+
+    private static List<String> toutesSequences(List<Colonne> colonnes) {
+        return colonnes.stream().flatMap(c -> c.sequences().stream()).toList();
+    }
+
+    private static String titre(String periode) {
+        if (ANNUEL.equals(periode)) return "BULLETIN DE NOTES ANNUEL";
+        if (Sequences.estTrimestre(periode)) {
+            String n = periode.substring(periode.length() - 1);
+            return "BULLETIN DE NOTES DU " + n + ("1".equals(n) ? "er" : "e") + " TRIMESTRE";
+        }
+        String n = periode.substring(periode.length() - 1);
+        return "BULLETIN DE NOTES DE LA " + n + ("1".equals(n) ? "re" : "e") + " SÉQUENCE";
+    }
+
+    /** Sous-périodes rappelées en bas du bulletin. */
+    private static List<String> sousPeriodes(String periode) {
+        if (ANNUEL.equals(periode)) return Sequences.TRIMESTRES;
+        if (Sequences.estTrimestre(periode)) return Sequences.PAR_TRIMESTRE.get(periode);
+        return List.of();
     }
 
     // ------------------------------------------------------------------ calcul des notes
 
-    public BulletinResponse genererBulletin(Long eleveId, String trimestre, String anneeScolaire) {
+    public BulletinResponse genererBulletin(Long eleveId, String periode, String anneeScolaire) {
         if (eleveId == null || eleveId <= 0) {
             throw Erreurs.invalide("L'élève est invalide.");
         }
-        List<String> sequences = sequences(trimestre);
+        List<Colonne> colonnes = colonnes(periode);
         String annee = anneeService.libelle(anneeScolaire);
 
         Eleve eleve = eleveRepository.findById(eleveId)
@@ -56,83 +116,123 @@ public class BulletinService {
                         + " n'est inscrit(e) dans aucune classe pour " + annee + "."));
 
         Classe classe = inscription.getClasse();
-        CalculClasse calcul = calculerClasse(classe, sequences, annee);
+        CalculClasse calcul = calculerClasse(classe, colonnes, annee);
         CoefficientService.Table coefficients = calcul.coefficients();
+        Map<Long, ResultatMatiere> resultats = calcul.parEleve().getOrDefault(eleveId, Map.of());
 
-        List<BulletinResponse.LigneMatiere> lignes = new ArrayList<>();
+        // Lignes, dans l'ordre des groupes puis des noms
+        List<LigneMatiere> lignes = new ArrayList<>();
+        List<SousTotal> groupes = new ArrayList<>();
         double totalPoints = 0;
         int totalCoefficients = 0;
-        Map<Matiere, List<Double>> notesEleve = calcul.notesParEleve().getOrDefault(eleveId, Map.of());
-        List<Matiere> matieresTriees = notesEleve.keySet().stream()
-                .sorted(Comparator.comparing(Matiere::getNom, String.CASE_INSENSITIVE_ORDER)).toList();
-
-        for (Matiere matiere : matieresTriees) {
-            double moyenneMatiere = moyenne(notesEleve.get(matiere));
-            int coefficient = coefficients.coefficient(classe.getId(), matiere);
-            double total = moyenneMatiere * coefficient;
-            totalPoints += total;
-            totalCoefficients += coefficient;
-
-            lignes.add(new BulletinResponse.LigneMatiere(
-                    matiere.getNom(),
-                    arrondir(moyenneMatiere),
-                    coefficient,
-                    arrondir(total),
-                    arrondir(calcul.moyenneClasseParMatiere().getOrDefault(matiere.getId(), 0.0)),
-                    appreciation(moyenneMatiere),
-                    enseignant(coefficients.affectation(classe.getId(), matiere.getId()), matiere)
-            ));
+        for (var groupe : GROUPES.entrySet()) {
+            List<ResultatMatiere> duGroupe = resultats.values().stream()
+                    .filter(r -> groupe.getKey().equals(groupeDe(r.matiere())))
+                    .sorted(Comparator.comparing(r -> r.matiere().getNom(), String.CASE_INSENSITIVE_ORDER))
+                    .toList();
+            if (duGroupe.isEmpty()) continue;
+            double points = 0;
+            int coefs = 0;
+            for (ResultatMatiere r : duGroupe) {
+                Matiere m = r.matiere();
+                AffectationMatiere affectation = coefficients.affectation(classe.getId(), m.getId());
+                StatMatiere stat = calcul.statsMatieres().get(m.getId());
+                lignes.add(new LigneMatiere(
+                        m.getNom(),
+                        groupe.getKey(),
+                        enseignant(affectation, m),
+                        affectation != null ? affectation.getCompetence() : null,
+                        r.colonnes().stream().map(v -> v == null ? null : arrondir(v)).toList(),
+                        arrondir(r.moyenne()),
+                        r.coefficient(),
+                        arrondir(r.moyenne() * r.coefficient()),
+                        rang(r.moyenne(), stat.moyennes()),
+                        arrondir(stat.min()),
+                        arrondir(stat.max()),
+                        arrondir(stat.moyenne()),
+                        cote(r.moyenne()),
+                        observation(r.moyenne()),
+                        appreciation(r.moyenne())
+                ));
+                points += r.moyenne() * r.coefficient();
+                coefs += r.coefficient();
+            }
+            double moyenneGroupe = coefs > 0 ? points / coefs : 0.0;
+            groupes.add(new SousTotal(groupe.getKey(), groupe.getValue(), coefs, arrondir(points), arrondir(moyenneGroupe),
+                    rang(moyenneGroupe, calcul.moyennesGroupes().getOrDefault(groupe.getKey(), List.of()))));
+            totalPoints += points;
+            totalCoefficients += coefs;
         }
 
         double moyenneGenerale = totalCoefficients > 0 ? totalPoints / totalCoefficients : 0.0;
-        List<Double> moyennes = calcul.moyennesGenerales().values().stream()
-                .filter(m -> m > 0).sorted(Comparator.reverseOrder()).toList();
+        List<Double> moyennes = calcul.moyennesClasse();
+        Etablissement etab = etablissement();
+
+        List<Rappel> rappels = new ArrayList<>();
+        for (String sous : sousPeriodes(periode)) {
+            CalculClasse c = calculerClasse(classe, colonnes(sous), annee);
+            Double m = c.moyennesGenerales().get(eleveId);
+            rappels.add(new Rappel(sous, m != null && m > 0 ? arrondir(m) : null,
+                    m != null && m > 0 ? rang(m, c.moyennesClasse()) : null));
+        }
 
         String professeurPrincipalNom = classe.getProfesseurPrincipal() != null
                 ? classe.getProfesseurPrincipal().getPrenom() + " " + classe.getProfesseurPrincipal().getNom()
                 : "—";
+        long reussis = moyennes.stream().filter(m -> m >= 10).count();
 
         return new BulletinResponse(
                 eleve.getId(),
-                eleve.getPrenom() + " " + eleve.getNom(),
+                eleve.getNom() + " " + eleve.getPrenom(),
                 eleve.getMatricule(),
                 eleve.getSexe(),
                 eleve.getDateNaissance() != null ? eleve.getDateNaissance().toString() : "",
                 eleve.getLieuNaissance(),
+                eleve.getNomParent(),
+                eleve.getTelephoneParent(),
                 classe.getNom(),
                 calcul.inscriptions().size(),
                 Boolean.TRUE.equals(inscription.getRedoublant()),
                 professeurPrincipalNom,
-                trimestre,
+                periode,
+                titre(periode),
                 annee,
+                colonnes.stream().map(Colonne::libelle).toList(),
+                toutesSequences(colonnes),
                 lignes,
+                groupes,
                 arrondir(totalPoints),
                 totalCoefficients,
                 arrondir(moyenneGenerale),
-                rang(moyenneGenerale, moyennes),
+                totalCoefficients > 0 ? rang(moyenneGenerale, moyennes) : null,
                 arrondir(moyennes.isEmpty() ? 0 : moyennes.get(0)),
                 arrondir(moyennes.isEmpty() ? 0 : moyennes.get(moyennes.size() - 1)),
-                arrondir(moyennes.stream().mapToDouble(Double::doubleValue).average().orElse(0.0))
+                arrondir(moyennes.stream().mapToDouble(Double::doubleValue).average().orElse(0.0)),
+                moyennes.isEmpty() ? 0.0 : arrondir(100.0 * reussis / moyennes.size()),
+                appreciationMoyenne(moyenneGenerale),
+                cote(moyenneGenerale),
+                observation(moyenneGenerale),
+                totalCoefficients > 0 ? merites(moyenneGenerale, etab) : new Merites(false, false, false, false, false),
+                rappels
         );
     }
 
     /** Moyennes et rangs de tous les élèves d'une classe, avec la décision déjà enregistrée. */
-    public List<LigneDecision> decisions(Long classeId, String trimestre, String anneeScolaire) {
-        List<String> sequences = sequences(trimestre);
+    public List<LigneDecision> decisions(Long classeId, String periode, String anneeScolaire) {
+        List<Colonne> colonnes = colonnes(periode);
         String annee = anneeService.libelle(anneeScolaire);
         List<Inscription> inscriptions = inscriptionRepository.findByClasseIdAndAnneeScolaire(classeId, annee);
         if (inscriptions.isEmpty()) return List.of();
 
-        CalculClasse calcul = calculerClasse(inscriptions.get(0).getClasse(), sequences, annee);
-        List<Double> moyennes = calcul.moyennesGenerales().values().stream()
-                .filter(m -> m > 0).sorted(Comparator.reverseOrder()).toList();
+        CalculClasse calcul = calculerClasse(inscriptions.get(0).getClasse(), colonnes, annee);
+        List<Double> moyennes = calcul.moyennesClasse();
 
         return inscriptions.stream()
                 .sorted(Comparator.comparing((Inscription i) -> i.getEleve().getNom()).thenComparing(i -> i.getEleve().getPrenom()))
                 .map(i -> {
                     double m = calcul.moyennesGenerales().getOrDefault(i.getEleve().getId(), 0.0);
                     String decision = bulletinRepository
-                            .findFirstByEleveIdAndTrimestreAndAnneeScolaireOrderByIdDesc(i.getEleve().getId(), trimestre, annee)
+                            .findFirstByEleveIdAndTrimestreAndAnneeScolaireOrderByIdDesc(i.getEleve().getId(), periode, annee)
                             .map(Bulletin::getDecision).orElse(null);
                     return new LigneDecision(i.getEleve().getId(), i.getEleve().getPrenom() + " " + i.getEleve().getNom(),
                             arrondir(m), m > 0 ? rang(m, moyennes) : null, Boolean.TRUE.equals(i.getRedoublant()), decision);
@@ -142,22 +242,28 @@ public class BulletinService {
 
     // ------------------------------------------------------------------ infos du conseil de classe
 
-    public BulletinInfos infos(Long eleveId, String trimestre, String anneeScolaire) {
-        sequences(trimestre);
+    public BulletinInfos infos(Long eleveId, String periode, String anneeScolaire) {
+        colonnes(periode);
         AnneeScolaire annee = anneeService.resoudre(anneeScolaire);
-        int[] releve = heuresAbsence(eleveId, trimestre, annee);
-        return bulletinRepository.findFirstByEleveIdAndTrimestreAndAnneeScolaireOrderByIdDesc(eleveId, trimestre, annee.getLibelle())
-                .map(b -> new BulletinInfos(b.getId(), eleveId, trimestre, annee.getLibelle(),
+        int[] releve = heuresAbsence(eleveId, periode, annee);
+        return bulletinRepository.findFirstByEleveIdAndTrimestreAndAnneeScolaireOrderByIdDesc(eleveId, periode, annee.getLibelle())
+                .map(b -> new BulletinInfos(b.getId(), eleveId, periode, annee.getLibelle(),
                         b.getAbsencesJustifiees(), b.getAbsencesNonJustifiees(), b.getRetards(),
-                        b.getDiscipline(), b.getAppreciationGenerale(), b.getDecision(), releve[0], releve[1], true))
-                .orElse(new BulletinInfos(null, eleveId, trimestre, annee.getLibelle(),
-                        releve[0], releve[1], 0, null, null, null, releve[0], releve[1], false));
+                        b.getDiscipline(), b.getAppreciationGenerale(),
+                        decisionOuAnnuelle(b.getDecision(), eleveId, periode, annee.getLibelle()),
+                        releve[0], releve[1], true,
+                        b.getExclusionJours(), b.getConsignesHeures(),
+                        Boolean.TRUE.equals(b.getAvertissementConduite()), Boolean.TRUE.equals(b.getBlameConduite())))
+                .orElse(new BulletinInfos(null, eleveId, periode, annee.getLibelle(),
+                        releve[0], releve[1], 0, null, null,
+                        decisionOuAnnuelle(null, eleveId, periode, annee.getLibelle()),
+                        releve[0], releve[1], false, 0, 0, false, false));
     }
 
-    /** Crée ou met à jour les infos du bulletin (un seul bulletin par élève, trimestre et année). */
+    /** Crée ou met à jour les infos du bulletin (un seul bulletin par élève, période et année). */
     @Transactional
     public Bulletin enregistrerInfos(CompletBulletinRequest request) {
-        sequences(request.trimestre());
+        colonnes(request.trimestre());
         AnneeScolaire annee = anneeService.resoudre(request.anneeScolaire());
         Eleve eleve = eleveRepository.findById(request.eleveId())
                 .orElseThrow(() -> Erreurs.introuvable("Élève introuvable."));
@@ -170,12 +276,19 @@ public class BulletinService {
         bulletin.setDiscipline(request.discipline());
         bulletin.setAppreciationGenerale(request.appreciationGenerale());
         bulletin.setDecision(request.decision());
+        bulletin.setExclusionJours(request.exclusionJours() != null ? request.exclusionJours() : 0);
+        bulletin.setConsignesHeures(request.consignesHeures() != null ? request.consignesHeures() : 0);
+        bulletin.setAvertissementConduite(Boolean.TRUE.equals(request.avertissementConduite()));
+        bulletin.setBlameConduite(Boolean.TRUE.equals(request.blameConduite()));
         return bulletinRepository.save(bulletin);
     }
 
     @Transactional
     public void enregistrerDecisions(Long classeId, String trimestre, String anneeScolaire, Map<Long, String> decisions) {
-        sequences(trimestre);
+        colonnes(trimestre);
+        if (!Sequences.estTrimestre(trimestre)) {
+            throw Erreurs.invalide("Les décisions du conseil de classe se prennent par trimestre (la décision du 3e trimestre vaut pour l'année).");
+        }
         AnneeScolaire annee = anneeService.resoudre(anneeScolaire);
         Set<Long> inscrits = inscriptionRepository.findByClasseIdAndAnneeScolaire(classeId, annee.getLibelle()).stream()
                 .map(i -> i.getEleve().getId()).collect(Collectors.toSet());
@@ -196,27 +309,35 @@ public class BulletinService {
         }
     }
 
-    /** Bulletin existant pour ce trimestre, ou nouveau bulletin (non enregistré) avec les absences relevées. */
-    public Bulletin bulletinOuParDefaut(Eleve eleve, String trimestre, String anneeLibelle) {
+    /** Bulletin existant pour cette période, ou nouveau bulletin (non enregistré) avec les absences relevées. */
+    public Bulletin bulletinOuParDefaut(Eleve eleve, String periode, String anneeLibelle) {
         AnneeScolaire annee = anneeService.resoudre(anneeLibelle);
-        Bulletin b = bulletinPour(eleve, trimestre, annee.getLibelle());
+        Bulletin b = bulletinPour(eleve, periode, annee.getLibelle());
         if (b.getId() == null) {
-            int[] releve = heuresAbsence(eleve.getId(), trimestre, annee);
+            int[] releve = heuresAbsence(eleve.getId(), periode, annee);
             b.setAbsencesJustifiees(releve[0]);
             b.setAbsencesNonJustifiees(releve[1]);
         }
+        b.setDecision(decisionOuAnnuelle(b.getDecision(), eleve.getId(), periode, annee.getLibelle()));
         return b;
     }
 
-    private Bulletin bulletinPour(Eleve eleve, String trimestre, String annee) {
-        return bulletinRepository.findFirstByEleveIdAndTrimestreAndAnneeScolaireOrderByIdDesc(eleve.getId(), trimestre, annee)
-                .orElseGet(() -> new Bulletin(eleve, trimestre, annee));
+    /** Sur le bulletin annuel, sans décision propre, on reprend la décision du 3e trimestre. */
+    private String decisionOuAnnuelle(String decision, Long eleveId, String periode, String annee) {
+        if ((decision != null && !decision.isBlank()) || !ANNUEL.equals(periode)) return decision;
+        return bulletinRepository.findFirstByEleveIdAndTrimestreAndAnneeScolaireOrderByIdDesc(eleveId, "Trimestre 3", annee)
+                .map(Bulletin::getDecision).orElse(decision);
     }
 
-    /** Heures d'absence [justifiées, non justifiées] saisies pendant le trimestre. */
-    private int[] heuresAbsence(Long eleveId, String trimestre, AnneeScolaire annee) {
-        LocalDate du = annee.debutTrimestre(trimestre);
-        LocalDate au = annee.finTrimestre(trimestre);
+    private Bulletin bulletinPour(Eleve eleve, String periode, String annee) {
+        return bulletinRepository.findFirstByEleveIdAndTrimestreAndAnneeScolaireOrderByIdDesc(eleve.getId(), periode, annee)
+                .orElseGet(() -> new Bulletin(eleve, periode, annee));
+    }
+
+    /** Heures d'absence [justifiées, non justifiées] saisies pendant la période. */
+    private int[] heuresAbsence(Long eleveId, String periode, AnneeScolaire annee) {
+        LocalDate du = annee.debutPeriode(periode);
+        LocalDate au = annee.finPeriode(periode);
         int justifiees = 0, nonJustifiees = 0;
         for (Absence a : absenceRepository.findByEleveIdAndDateBetween(eleveId, du, au)) {
             if (Boolean.TRUE.equals(a.getJustifiee())) justifiees += a.getHeures();
@@ -225,49 +346,99 @@ public class BulletinService {
         return new int[]{justifiees, nonJustifiees};
     }
 
-    // ------------------------------------------------------------------ outils
+    public Etablissement etablissement() {
+        return etablissementRepository.findById(1L).orElseGet(Etablissement::new);
+    }
+
+    // ------------------------------------------------------------------ calcul de toute la classe
+
+    /** Résultat d'un élève dans une matière : valeur de chaque colonne et moyenne. */
+    private record ResultatMatiere(Matiere matiere, List<Double> colonnes, double moyenne, int coefficient) {}
+
+    /** Statistiques de la classe dans une matière. */
+    private record StatMatiere(List<Double> moyennes, double min, double max, double moyenne) {}
 
     private record CalculClasse(
             List<Inscription> inscriptions,
-            Map<Long, Map<Matiere, List<Double>>> notesParEleve,
+            Map<Long, Map<Long, ResultatMatiere>> parEleve,
+            Map<Long, StatMatiere> statsMatieres,
             Map<Long, Double> moyennesGenerales,
-            Map<Long, Double> moyenneClasseParMatiere,
+            /** Moyennes générales non nulles, de la plus forte à la plus faible */
+            List<Double> moyennesClasse,
+            /** Par groupe : moyennes de groupe des élèves, triées décroissantes */
+            Map<String, List<Double>> moyennesGroupes,
             CoefficientService.Table coefficients
     ) {}
 
-    /** Charge en une fois les notes du trimestre de toute la classe et calcule les moyennes. */
-    private CalculClasse calculerClasse(Classe classe, List<String> sequences, String annee) {
+    /** Charge en une fois les notes de la période pour toute la classe et calcule moyennes et rangs. */
+    private CalculClasse calculerClasse(Classe classe, List<Colonne> colonnes, String annee) {
         List<Inscription> inscriptions = inscriptionRepository.findByClasseIdAndAnneeScolaire(classe.getId(), annee);
         Set<Long> eleves = inscriptions.stream().map(i -> i.getEleve().getId()).collect(Collectors.toSet());
+        Set<String> sequences = new HashSet<>(toutesSequences(colonnes));
         CoefficientService.Table coefficients = coefficientService.table();
 
-        Map<Long, Map<Matiere, List<Double>>> notesParEleve = new HashMap<>();
-        Map<Long, List<Double>> notesParMatiere = new HashMap<>();
+        // élève -> matière -> séquence -> notes
+        Map<Long, Map<Long, Map<String, List<Double>>>> notes = new HashMap<>();
         Map<Long, Matiere> matieres = new HashMap<>();
         for (Note n : noteRepository.findByAnneeScolaire(annee)) {
             if (n.getMatiere() == null || !eleves.contains(n.getEleve().getId()) || !sequences.contains(n.getSequence())) continue;
-            Matiere m = matieres.computeIfAbsent(n.getMatiere().getId(), k -> n.getMatiere());
-            notesParEleve.computeIfAbsent(n.getEleve().getId(), k -> new HashMap<>())
-                    .computeIfAbsent(m, k -> new ArrayList<>()).add(n.getValeur());
-            notesParMatiere.computeIfAbsent(m.getId(), k -> new ArrayList<>()).add(n.getValeur());
+            matieres.putIfAbsent(n.getMatiere().getId(), n.getMatiere());
+            notes.computeIfAbsent(n.getEleve().getId(), k -> new HashMap<>())
+                    .computeIfAbsent(n.getMatiere().getId(), k -> new HashMap<>())
+                    .computeIfAbsent(n.getSequence(), k -> new ArrayList<>()).add(n.getValeur());
         }
 
+        Map<Long, Map<Long, ResultatMatiere>> parEleve = new HashMap<>();
+        Map<Long, List<Double>> moyennesParMatiere = new HashMap<>();
         Map<Long, Double> moyennesGenerales = new HashMap<>();
+        Map<String, List<Double>> moyennesGroupes = new HashMap<>();
+
         for (Long eleveId : eleves) {
+            Map<Long, ResultatMatiere> resultats = new HashMap<>();
+            Map<String, double[]> groupes = new HashMap<>(); // groupe -> [points, coefs]
             double points = 0;
             int coefs = 0;
-            for (var e : notesParEleve.getOrDefault(eleveId, Map.of()).entrySet()) {
-                int coef = coefficients.coefficient(classe.getId(), e.getKey());
-                points += moyenne(e.getValue()) * coef;
+            for (var e : notes.getOrDefault(eleveId, Map.of()).entrySet()) {
+                Matiere m = matieres.get(e.getKey());
+                List<Double> valeurs = new ArrayList<>();
+                for (Colonne c : colonnes) {
+                    List<Double> duneColonne = c.sequences().stream()
+                            .flatMap(s -> e.getValue().getOrDefault(s, List.of()).stream()).toList();
+                    valeurs.add(duneColonne.isEmpty() ? null : moyenne(duneColonne));
+                }
+                List<Double> presentes = valeurs.stream().filter(Objects::nonNull).toList();
+                if (presentes.isEmpty()) continue;
+                double moyenneMatiere = moyenne(presentes);
+                int coef = coefficients.coefficient(classe.getId(), m);
+                resultats.put(m.getId(), new ResultatMatiere(m, valeurs, moyenneMatiere, coef));
+                moyennesParMatiere.computeIfAbsent(m.getId(), k -> new ArrayList<>()).add(moyenneMatiere);
+                points += moyenneMatiere * coef;
                 coefs += coef;
+                double[] g = groupes.computeIfAbsent(groupeDe(m), k -> new double[2]);
+                g[0] += moyenneMatiere * coef;
+                g[1] += coef;
             }
+            parEleve.put(eleveId, resultats);
             moyennesGenerales.put(eleveId, coefs > 0 ? points / coefs : 0.0);
+            groupes.forEach((g, v) -> moyennesGroupes.computeIfAbsent(g, k -> new ArrayList<>()).add(v[1] > 0 ? v[0] / v[1] : 0));
         }
 
-        Map<Long, Double> moyenneParMatiere = new HashMap<>();
-        notesParMatiere.forEach((id, notes) -> moyenneParMatiere.put(id, moyenne(notes)));
+        Map<Long, StatMatiere> stats = new HashMap<>();
+        moyennesParMatiere.forEach((id, liste) -> {
+            List<Double> triees = liste.stream().sorted(Comparator.reverseOrder()).toList();
+            stats.put(id, new StatMatiere(triees, triees.get(triees.size() - 1), triees.get(0), moyenne(liste)));
+        });
+        moyennesGroupes.replaceAll((g, l) -> l.stream().sorted(Comparator.reverseOrder()).toList());
+        List<Double> moyennesClasse = moyennesGenerales.values().stream()
+                .filter(m -> m > 0).sorted(Comparator.reverseOrder()).toList();
 
-        return new CalculClasse(inscriptions, notesParEleve, moyennesGenerales, moyenneParMatiere, coefficients);
+        return new CalculClasse(inscriptions, parEleve, stats, moyennesGenerales, moyennesClasse, moyennesGroupes, coefficients);
+    }
+
+    // ------------------------------------------------------------------ outils
+
+    private static String groupeDe(Matiere m) {
+        return m.getGroupe() != null && GROUPES.containsKey(m.getGroupe()) ? m.getGroupe() : "COMPLEMENTAIRE";
     }
 
     /** Enseignant de la matière dans la classe ; à défaut, un enseignant dont la spécialité porte ce nom. */
@@ -282,10 +453,13 @@ public class BulletinService {
                 .orElse("—");
     }
 
-    private static List<String> sequences(String trimestre) {
-        List<String> sequences = Sequences.PAR_TRIMESTRE.get(trimestre);
-        if (sequences == null) throw Erreurs.invalide("Trimestre invalide : " + trimestre);
-        return sequences;
+    private static Merites merites(double moyenne, Etablissement e) {
+        return new Merites(
+                moyenne >= e.getSeuilTableauHonneur(),
+                moyenne >= e.getSeuilEncouragement(),
+                moyenne >= e.getSeuilFelicitations(),
+                moyenne < e.getSeuilAvertissement(),
+                moyenne < e.getSeuilBlame());
     }
 
     private static int rang(double moyenne, List<Double> moyennesTriees) {
@@ -298,12 +472,42 @@ public class BulletinService {
         return valeurs == null ? 0.0 : valeurs.stream().mapToDouble(Double::doubleValue).average().orElse(0.0);
     }
 
-    private String appreciation(double note) {
+    /** Cote de l'approche par compétences. */
+    public static String cote(double note) {
+        if (note >= 18) return "A+";
+        if (note >= 16) return "A";
+        if (note >= 15) return "B+";
+        if (note >= 14) return "B";
+        if (note >= 12) return "C+";
+        if (note >= 10) return "C";
+        return "D";
+    }
+
+    /** Niveau d'acquisition des compétences. */
+    public static String observation(double note) {
+        if (note >= 16) return "CTBA";
+        if (note >= 14) return "CBA";
+        if (note >= 12) return "CA";
+        if (note >= 10) return "CMA";
+        return "CNA";
+    }
+
+    private static String appreciation(double note) {
         if (note >= 16) return "Excellent";
         if (note >= 14) return "Très bien";
         if (note >= 12) return "Bien";
         if (note >= 10) return "Assez bien";
         if (note >= 8) return "Peut mieux faire";
+        return "Insuffisant";
+    }
+
+    private static String appreciationMoyenne(double moyenne) {
+        if (moyenne >= 18) return "Excellent";
+        if (moyenne >= 16) return "Très bien";
+        if (moyenne >= 14) return "Bien";
+        if (moyenne >= 12) return "Assez bien";
+        if (moyenne >= 10) return "Passable";
+        if (moyenne >= 8) return "Médiocre";
         return "Insuffisant";
     }
 

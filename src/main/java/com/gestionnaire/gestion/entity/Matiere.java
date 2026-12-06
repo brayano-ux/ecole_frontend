@@ -47,4 +47,11 @@ public class Matiere {
     public void setCoefficient(Integer coefficient) {
         this.coefficient = coefficient;
     }
+
+    /** Groupe sur le bulletin : LITTERAIRE, SCIENTIFIQUE ou COMPLEMENTAIRE (null = complémentaire). */
+    @Column(name = "groupe", length = 20)
+    private String groupe;
+
+    public String getGroupe() { return groupe; }
+    public void setGroupe(String groupe) { this.groupe = groupe; }
 }

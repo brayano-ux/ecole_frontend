@@ -86,4 +86,23 @@ public class Bulletin {
     public void setAppreciationGenerale(String appreciationGenerale) { this.appreciationGenerale = appreciationGenerale; }
     public void setDecision(String decision) { this.decision = decision; }
     public void setPdfData(byte[] pdfData) { this.pdfData = pdfData; }
+
+    // Discipline (bloc « Discipline » du bulletin)
+    @Column(name = "exclusion_jours")
+    private Integer exclusionJours = 0;
+    @Column(name = "consignes_heures")
+    private Integer consignesHeures = 0;
+    @Column(name = "avertissement_conduite")
+    private Boolean avertissementConduite = false;
+    @Column(name = "blame_conduite")
+    private Boolean blameConduite = false;
+
+    public Integer getExclusionJours() { return exclusionJours; }
+    public void setExclusionJours(Integer v) { this.exclusionJours = v; }
+    public Integer getConsignesHeures() { return consignesHeures; }
+    public void setConsignesHeures(Integer v) { this.consignesHeures = v; }
+    public Boolean getAvertissementConduite() { return avertissementConduite; }
+    public void setAvertissementConduite(Boolean v) { this.avertissementConduite = v; }
+    public Boolean getBlameConduite() { return blameConduite; }
+    public void setBlameConduite(Boolean v) { this.blameConduite = v; }
 }

@@ -67,6 +67,10 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/annees/**").authenticated()
                         .requestMatchers("/api/annees/**").hasAnyRole(ADMIN, DIRECTEUR)
 
+                        // Paramètres de l'établissement (en-tête des bulletins) : lecture pour tous, gestion par la direction
+                        .requestMatchers(HttpMethod.GET, "/api/etablissement/**").authenticated()
+                        .requestMatchers("/api/etablissement/**").hasAnyRole(ADMIN, DIRECTEUR)
+
                         // Notes et absences : saisies aussi par les enseignants
                         .requestMatchers(HttpMethod.GET, "/api/notes/**", "/api/absences/**").authenticated()
                         .requestMatchers("/api/notes/**", "/api/absences/**")

@@ -54,6 +54,7 @@ public class AffectationMatiereController {
         }
         AffectationMatiere affectation = new AffectationMatiere(classe, matiere, request.coefficient());
         affectation.setEnseignant(enseignant(request.enseignantId()));
+        affectation.setCompetence(competence(request.competence()));
         return toResponse(affectationRepository.save(affectation));
     }
 
@@ -64,6 +65,7 @@ public class AffectationMatiereController {
                 .orElseThrow(() -> Erreurs.introuvable("Affectation introuvable."));
         affectation.setCoefficient(request.coefficient());
         affectation.setEnseignant(enseignant(request.enseignantId()));
+        if (request.competence() != null) affectation.setCompetence(competence(request.competence()));
         return toResponse(affectationRepository.save(affectation));
     }
 
@@ -72,6 +74,10 @@ public class AffectationMatiereController {
         AffectationMatiere affectation = affectationRepository.findById(id)
                 .orElseThrow(() -> Erreurs.introuvable("Affectation introuvable."));
         affectationRepository.delete(affectation);
+    }
+
+    static String competence(String texte) {
+        return texte == null || texte.isBlank() ? null : texte.trim();
     }
 
     private Enseignant enseignant(Long id) {
@@ -84,7 +90,8 @@ public class AffectationMatiereController {
         return new AffectationMatiereResponse(
                 a.getId(), a.getClasse().getId(), a.getClasse().getNom(),
                 a.getMatiere().getId(), a.getMatiere().getNom(), a.getCoefficient(),
-                e != null ? e.getId() : null, e != null ? e.getPrenom() + " " + e.getNom() : null
+                e != null ? e.getId() : null, e != null ? e.getPrenom() + " " + e.getNom() : null,
+                a.getCompetence()
         );
     }
 }

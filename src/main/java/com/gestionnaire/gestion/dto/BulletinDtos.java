@@ -16,7 +16,9 @@ public final class BulletinDtos {
             Integer absencesJustifiees, Integer absencesNonJustifiees, Integer retards,
             String discipline, String appreciationGenerale, String decision,
             Integer heuresJustifieesRelevees, Integer heuresNonJustifieesRelevees,
-            boolean enregistre
+            boolean enregistre,
+            Integer exclusionJours, Integer consignesHeures,
+            boolean avertissementConduite, boolean blameConduite
     ) {}
 
     public record LigneDecision(Long eleveId, String eleveNomComplet, Double moyenneGenerale, Integer rang,

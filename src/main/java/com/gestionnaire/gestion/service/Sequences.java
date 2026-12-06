@@ -23,4 +23,23 @@ public final class Sequences {
     public static boolean estValide(String sequence) {
         return sequence != null && TOUTES.contains(sequence);
     }
+
+    public static boolean estTrimestre(String periode) {
+        return periode != null && PAR_TRIMESTRE.containsKey(periode);
+    }
+
+    /** Séquences couvertes par une période de bulletin : un trimestre (2 séquences) ou une séquence seule. Null si invalide. */
+    public static List<String> sequencesDe(String periode) {
+        if ("Annuel".equals(periode)) return TOUTES;
+        if (estTrimestre(periode)) return PAR_TRIMESTRE.get(periode);
+        if (estValide(periode)) return List.of(periode);
+        return null;
+    }
+
+    /** Trimestre auquel appartient une séquence ("Séquence 3" -> "Trimestre 2"). */
+    public static String trimestreDe(String sequence) {
+        return PAR_TRIMESTRE.entrySet().stream()
+                .filter(e -> e.getValue().contains(sequence))
+                .map(Map.Entry::getKey).findFirst().orElse(null);
+    }
 }

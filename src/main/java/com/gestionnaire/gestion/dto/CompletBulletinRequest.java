@@ -14,5 +14,9 @@ public record CompletBulletinRequest(
         @Min(value = 0, message = "Les retards ne peuvent pas être négatifs.") Integer retards,
         String discipline,
         String appreciationGenerale,
-        String decision
+        String decision,
+        @Min(value = 0, message = "Les jours d'exclusion ne peuvent pas être négatifs.") Integer exclusionJours,
+        @Min(value = 0, message = "Les heures de consigne ne peuvent pas être négatives.") Integer consignesHeures,
+        Boolean avertissementConduite,
+        Boolean blameConduite
 ) {}

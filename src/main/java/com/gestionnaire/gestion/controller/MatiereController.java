@@ -59,7 +59,9 @@ public class MatiereController {
         if ((request.classes() == null || request.classes().isEmpty()) && classeRepository.count() > 0) {
             throw Erreurs.invalide("Choisissez au moins une classe et indiquez le coefficient de « " + nom + " » dans cette classe.");
         }
-        Matiere matiere = matiereRepository.save(new Matiere(nom, request.coefficient() != null ? request.coefficient() : 1));
+        Matiere nouvelle = new Matiere(nom, request.coefficient() != null ? request.coefficient() : 1);
+        nouvelle.setGroupe(groupe(request.groupe()));
+        Matiere matiere = matiereRepository.save(nouvelle);
         synchroniser(matiere, request.classes() == null ? List.of() : request.classes());
         return toResponse(matiere, affectationRepository.findByMatiereId(matiere.getId()));
     }
@@ -73,6 +75,9 @@ public class MatiereController {
         matiere.setNom(nom);
         if (request.coefficient() != null) {
             matiere.setCoefficient(request.coefficient());
+        }
+        if (request.groupe() != null) {
+            matiere.setGroupe(groupe(request.groupe()));
         }
         matiereRepository.save(matiere);
         if (request.classes() != null) {
@@ -126,6 +131,7 @@ public class MatiereController {
                 a.setCoefficient(c.coefficient());
             }
             a.setEnseignant(enseignant(c.enseignantId()));
+            a.setCompetence(AffectationMatiereController.competence(c.competence()));
             affectationRepository.save(a);
         }
     }
@@ -136,6 +142,15 @@ public class MatiereController {
                 inscriptionRepository.findByEleveIdAndAnneeScolaire(n.getEleve().getId(), n.getAnneeScolaire())
                         .map(i -> i.getClasse().getId().equals(classe.getId()))
                         .orElse(false));
+    }
+
+    public static final java.util.Set<String> GROUPES = java.util.Set.of("LITTERAIRE", "SCIENTIFIQUE", "COMPLEMENTAIRE");
+
+    private static String groupe(String g) {
+        if (g == null || g.isBlank()) return "COMPLEMENTAIRE";
+        String v = g.trim().toUpperCase();
+        if (!GROUPES.contains(v)) throw Erreurs.invalide("Groupe invalide : littéraire, scientifique ou complémentaire.");
+        return v;
     }
 
     private Enseignant enseignant(Long id) {
@@ -158,6 +173,7 @@ public class MatiereController {
                 .sorted(Comparator.comparing(a -> a.getClasse().getNom(), String.CASE_INSENSITIVE_ORDER))
                 .map(AffectationMatiereController::toResponse)
                 .toList();
-        return new MatiereResponse(m.getId(), m.getNom(), m.getCoefficient(), classes);
+        return new MatiereResponse(m.getId(), m.getNom(), m.getCoefficient(), classes,
+                m.getGroupe() != null ? m.getGroupe() : "COMPLEMENTAIRE");
     }
 }

@@ -10,5 +10,7 @@ public record AffectationMatiereRequest(
         @NotNull(message = "Le coefficient est obligatoire.")
         @Min(value = 1, message = "Le coefficient doit être au moins 1.")
         @Max(value = 20, message = "Le coefficient ne peut pas dépasser 20.") Integer coefficient,
-        Long enseignantId
+        Long enseignantId,
+        /** null = inchangée */
+        String competence
 ) {}
