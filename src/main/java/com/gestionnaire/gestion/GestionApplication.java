@@ -9,6 +9,11 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 public class GestionApplication {
 
 	public static void main(String[] args) {
+		// Version installable : lanceur avec base intégrée, fenêtre et icône de notification
+		if (Bureau.estDemande(args)) {
+			Bureau.lancer(args);
+			return;
+		}
 		SpringApplication.run(GestionApplication.class, args);
 	}
 

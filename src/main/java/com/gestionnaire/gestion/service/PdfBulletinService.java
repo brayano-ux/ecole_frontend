@@ -27,13 +27,17 @@ public class PdfBulletinService {
     private String logoParDefaut = "";
     private String cachetParDefaut = "";
 
-    public PdfBulletinService(EtablissementRepository etablissementRepository) {
+    /** Version installable : chaque école dépose son propre logo, aucun logo par défaut. */
+    private final boolean modeBureau;
+
+    public PdfBulletinService(EtablissementRepository etablissementRepository, org.springframework.core.env.Environment env) {
         this.etablissementRepository = etablissementRepository;
+        this.modeBureau = java.util.Arrays.asList(env.getActiveProfiles()).contains("bureau");
     }
 
     @PostConstruct
     public void initImages() {
-        this.logoParDefaut = chargerImageBase64("images/image1.jpeg", "image/jpeg");
+        this.logoParDefaut = modeBureau ? "" : chargerImageBase64("images/image1.jpeg", "image/jpeg");
         // Pas de cachet par défaut : image2.png est un bandeau, pas un tampon. Le cachet se dépose dans « Établissement ».
     }
 

@@ -38,7 +38,20 @@ public class JwtService {
     }
 
     public Claims parseToken(String token) {
-        return Jwts.parser().verifyWith(key).build()
+        Claims claims = Jwts.parser().verifyWith(key).build()
                 .parseSignedClaims(token).getPayload();
+        if (invalidesAvant > 0 && claims.getIssuedAt() != null && claims.getIssuedAt().getTime() < invalidesAvant) {
+            throw new IllegalStateException("Session fermée après une restauration de la base.");
+        }
+        return claims;
+    }
+
+    /** Date (à la seconde) avant laquelle les tokens émis sont refusés. */
+    private volatile long invalidesAvant = 0;
+
+    /** Déconnecte toutes les sessions en cours (après une restauration, les comptes ont pu changer). */
+    public void revoquerTout() {
+        long maintenant = System.currentTimeMillis();
+        invalidesAvant = maintenant - (maintenant % 1000);
     }
 }

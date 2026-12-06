@@ -11,6 +11,16 @@ import java.time.format.DateTimeFormatter;
 @Service
 public class PdfRecuService {
 
+    private final com.gestionnaire.gestion.repository.EtablissementRepository etablissementRepository;
+    /** Version installable : pas de logo fourni par défaut, le nom de l'établissement est écrit en tête. */
+    private final boolean modeBureau;
+
+    public PdfRecuService(com.gestionnaire.gestion.repository.EtablissementRepository etablissementRepository,
+                          org.springframework.core.env.Environment env) {
+        this.etablissementRepository = etablissementRepository;
+        this.modeBureau = java.util.Arrays.asList(env.getActiveProfiles()).contains("bureau");
+    }
+
     public byte[] genererPdf(Paiement paiement) {
         String html = construireHtml(paiement);
 
@@ -65,10 +75,16 @@ public class PdfRecuService {
         html.append("</head>");
         html.append("<body>");
 
-        String logoBase64 = chargerImageBase64("images/image1.jpeg");
+        var etab = etablissementRepository.findById(1L).orElse(null);
+        String logoBase64 = etab != null && etab.getLogo() != null && !etab.getLogo().isBlank()
+                ? etab.getLogo()
+                : (modeBureau ? "" : chargerImageBase64("images/image1.jpeg"));
         html.append("<div class=\"entete\">");
         if (!logoBase64.isEmpty()) {
             html.append("  <img src=\"").append(logoBase64).append("\" class=\"logo-entete-recu\" />");
+        }
+        if (modeBureau && etab != null) {
+            html.append("  <p class=\"titre-recu\">").append(esc(etab.getNomFr())).append("</p>");
         }
         html.append("</div>");
 

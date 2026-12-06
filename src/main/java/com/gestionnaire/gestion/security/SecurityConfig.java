@@ -53,6 +53,8 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
+                        // Premier lancement : ouvert seulement tant qu'aucun compte n'existe (vérifié par le contrôleur)
+                        .requestMatchers("/api/installation").permitAll()
                         .requestMatchers("/error").permitAll()
                         .requestMatchers("/api/auth/**").authenticated()
 

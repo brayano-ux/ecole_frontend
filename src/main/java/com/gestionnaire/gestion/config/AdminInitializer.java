@@ -29,8 +29,12 @@ public class AdminInitializer implements CommandLineRunner {
     @Value("${app.admin.email}")
     private String email;
 
-    @Value("${app.admin.password}")
+    @Value("${app.admin.password:}")
     private String motDePasse;
+
+    /** false en mode bureau : le compte est créé par l'écran de premier lancement. */
+    @Value("${app.admin.auto:true}")
+    private boolean auto;
 
     public AdminInitializer(UserRepository userRepository, PasswordEncoder passwordEncoder) {
         this.userRepository = userRepository;
@@ -39,7 +43,11 @@ public class AdminInitializer implements CommandLineRunner {
 
     @Override
     public void run(String... args) {
-        if (userRepository.count() > 0) {
+        if (!auto || userRepository.count() > 0) {
+            return;
+        }
+        if (motDePasse == null || motDePasse.isBlank()) {
+            log.warn("Aucun utilisateur et ADMIN_PASSWORD non défini : créez le compte depuis l'écran de premier lancement.");
             return;
         }
         userRepository.save(new User(nom, email, passwordEncoder.encode(motDePasse), Role.ADMIN));

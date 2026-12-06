@@ -34,3 +34,7 @@ build/
 
 ### Sauvegardes de la base ###
 sauvegardes/
+
+# Fabrication de l installateur
+installateur/travail/
+installateur/sortie/
