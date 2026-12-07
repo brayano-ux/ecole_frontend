@@ -38,7 +38,15 @@ public record BulletinResponse(
         String cote,
         String observation,
         Merites merites,
-        List<Rappel> rappels
+        List<Rappel> rappels,
+        /** Élèves de la classe ayant la moyenne (≥ 10) */
+        Integer nombreAdmis,
+        /** Sous-totaux du bulletin technique : enseignement général, professionnel, divers */
+        List<SousTotal> groupesTechniques,
+        /** Moyennes et rangs des trois trimestres de l'année */
+        List<Rappel> rappelsTrimestres,
+        /** Photo de l'élève (data URL) ou null */
+        String photo
 ) {
     public record LigneMatiere(
             String matiere,
@@ -62,7 +70,9 @@ public record BulletinResponse(
 
     /** Sous-total d'un groupe de matières (littéraires, scientifiques, complémentaires). */
     public record SousTotal(String groupe, String libelle, Integer totalCoefficients, Double totalPoints,
-                            Double moyenne, Integer rang) {}
+                            Double moyenne, Integer rang,
+                            /** Moyenne de la classe dans ce groupe, plus faible et plus forte */
+                            Double moyenneClasse, Double moyenneMin, Double moyenneMax) {}
 
     public record Merites(boolean tableauHonneur, boolean encouragements, boolean felicitations,
                           boolean avertissementTravail, boolean blameTravail) {}

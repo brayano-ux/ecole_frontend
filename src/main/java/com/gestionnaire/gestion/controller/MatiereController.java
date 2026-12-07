@@ -144,12 +144,12 @@ public class MatiereController {
                         .orElse(false));
     }
 
-    public static final java.util.Set<String> GROUPES = java.util.Set.of("LITTERAIRE", "SCIENTIFIQUE", "COMPLEMENTAIRE");
+    public static final java.util.Set<String> GROUPES = java.util.Set.of("LITTERAIRE", "SCIENTIFIQUE", "PROFESSIONNEL", "COMPLEMENTAIRE");
 
     private static String groupe(String g) {
         if (g == null || g.isBlank()) return "COMPLEMENTAIRE";
         String v = g.trim().toUpperCase();
-        if (!GROUPES.contains(v)) throw Erreurs.invalide("Groupe invalide : littéraire, scientifique ou complémentaire.");
+        if (!GROUPES.contains(v)) throw Erreurs.invalide("Groupe invalide : littéraire, scientifique, professionnel ou complémentaire.");
         return v;
     }
 

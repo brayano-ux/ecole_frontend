@@ -18,5 +18,8 @@ public record CompletBulletinRequest(
         @Min(value = 0, message = "Les jours d'exclusion ne peuvent pas être négatifs.") Integer exclusionJours,
         @Min(value = 0, message = "Les heures de consigne ne peuvent pas être négatives.") Integer consignesHeures,
         Boolean avertissementConduite,
-        Boolean blameConduite
+        Boolean blameConduite,
+        Boolean exclusionDefinitive,
+        /** Modèle du PDF : GENERAL (par défaut) ou TECHNIQUE */
+        String modele
 ) {}

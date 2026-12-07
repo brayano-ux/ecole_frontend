@@ -14,11 +14,20 @@ import org.springframework.stereotype.Service;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
-/** Bulletin au format officiel camerounais : en-tête bilingue, matières groupées, cotes, mérites, discipline. */
+/**
+ * Bulletins au format camerounais, en deux modèles :
+ *  - GENERAL : enseignement général (matières littéraires, scientifiques, complémentaires) ;
+ *  - TECHNIQUE : enseignement technique (enseignement général, professionnel, divers ; colonnes Éval., 1er - dernier, visa).
+ * En-tête bilingue, photo de l'élève à droite de son identité.
+ */
 @Service
 public class PdfBulletinService {
 
@@ -41,9 +50,28 @@ public class PdfBulletinService {
         // Pas de cachet par défaut : image2.png est un bandeau, pas un tampon. Le cachet se dépose dans « Établissement ».
     }
 
+    public static final String MODELE_GENERAL = "GENERAL";
+    public static final String MODELE_TECHNIQUE = "TECHNIQUE";
+
+    /** Modèle demandé, GENERAL par défaut ; refuse une valeur inconnue. */
+    public static String modele(String demande) {
+        if (demande == null || demande.isBlank()) return MODELE_GENERAL;
+        String m = demande.trim().toUpperCase(Locale.ROOT);
+        if (!m.equals(MODELE_GENERAL) && !m.equals(MODELE_TECHNIQUE)) {
+            throw com.gestionnaire.gestion.exception.Erreurs.invalide("Modèle de bulletin inconnu : " + demande + " (GENERAL ou TECHNIQUE).");
+        }
+        return m;
+    }
+
     public byte[] genererPdf(BulletinResponse b, Bulletin complement) {
+        return genererPdf(b, complement, MODELE_GENERAL);
+    }
+
+    public byte[] genererPdf(BulletinResponse b, Bulletin complement, String modele) {
         Etablissement etab = etablissementRepository.findById(1L).orElseGet(Etablissement::new);
-        String html = construireHtml(b, complement, etab);
+        String html = MODELE_TECHNIQUE.equals(modele(modele))
+                ? construireHtmlTechnique(b, complement, etab)
+                : construireHtml(b, complement, etab);
         try (ByteArrayOutputStream os = new ByteArrayOutputStream()) {
             PdfRendererBuilder builder = new PdfRendererBuilder();
             builder.useFastMode();
@@ -106,19 +134,10 @@ public class PdfBulletinService {
         return "<span class=\"case\">" + (cochee ? "X" : "&#160;") + "</span>";
     }
 
-    // ------------------------------------------------------------------ page
+    // ------------------------------------------------------------------ parties communes
 
-    private String construireHtml(BulletinResponse b, Bulletin c, Etablissement e) {
-        List<String> colonnes = b.colonnes() != null ? b.colonnes() : List.of();
-        boolean plusieurs = colonnes.size() > 1;
-        int colsNotes = plusieurs ? colonnes.size() + 1 : 1;
-        int totalColonnes = 1 + colsNotes + 7;
-        String logo = vide(e.getLogo(), logoParDefaut);
-        String cachet = vide(e.getCachet(), cachetParDefaut);
-
-        StringBuilder h = new StringBuilder();
-        h.append("<!DOCTYPE html><html><head><meta charset=\"UTF-8\"/><style>").append(css()).append("</style></head><body>");
-
+    /** En-tête bilingue, coordonnées et titre. */
+    private void entete(StringBuilder h, BulletinResponse b, Etablissement e, String logo) {
         // ---------- En-tête bilingue
         h.append("<table class=\"entete\"><tr>");
         h.append("<td class=\"entete-cote\">")
@@ -149,20 +168,46 @@ public class PdfBulletinService {
         h.append("<div class=\"titre\">").append(esc(b.titre())).append("<span class=\"annee\"> — Année scolaire ")
                 .append(esc(b.anneeScolaire())).append("</span></div>");
 
-        // ---------- Identité de l'élève
+    }
+
+    /** Identité de l'élève, avec sa photo à droite quand elle existe. */
+    private static void identite(StringBuilder h, BulletinResponse b, boolean technique) {
+        boolean photo = b.photo() != null && b.photo().startsWith("data:image/");
         h.append("<table class=\"infos\">");
         h.append("<tr><td colspan=\"2\"><span class=\"lbl\">Noms et prénoms :</span> <b>").append(esc(b.eleveNomComplet())).append("</b></td>")
                 .append("<td><span class=\"lbl\">Classe :</span> <b>").append(esc(b.classeNom())).append("</b></td>")
-                .append("<td><span class=\"lbl\">Matricule :</span> ").append(esc(b.matricule())).append("</td></tr>");
+                .append("<td><span class=\"lbl\">").append(technique ? "ID unique" : "Matricule").append(" :</span> ")
+                .append(esc(b.matricule())).append("</td>");
+        if (photo) {
+            h.append("<td rowspan=\"3\" class=\"photo\"><img src=\"").append(b.photo()).append("\" class=\"photo\"/></td>");
+        }
+        h.append("</tr>");
         h.append("<tr><td colspan=\"2\"><span class=\"lbl\">Né(e) le :</span> ").append(esc(formaterDate(b.dateNaissance())))
                 .append(" <span class=\"lbl\">à</span> ").append(esc(b.lieuNaissance())).append("</td>")
                 .append("<td><span class=\"lbl\">Effectif :</span> ").append(esc(b.effectifClasse())).append("</td>")
                 .append("<td><span class=\"lbl\">Sexe :</span> ").append(esc(b.sexe()))
                 .append(" &#160; <span class=\"lbl\">Redoublant(e) :</span> ").append(Boolean.TRUE.equals(b.redoublant()) ? "Oui" : "Non").append("</td></tr>");
-        h.append("<tr><td colspan=\"2\"><span class=\"lbl\">Parent / tuteur :</span> ").append(esc(b.nomParent()))
+        h.append("<tr><td colspan=\"2\"><span class=\"lbl\">").append(technique ? "Parents / tuteur (contacts)" : "Parent / tuteur").append(" :</span> ")
+                .append(esc(b.nomParent()))
                 .append(" &#160; <span class=\"lbl\">Tél. :</span> ").append(esc(b.telephoneParent())).append("</td>")
                 .append("<td colspan=\"2\"><span class=\"lbl\">Professeur principal :</span> ").append(esc(b.professeurPrincipal())).append("</td></tr>");
         h.append("</table>");
+    }
+
+    // ------------------------------------------------------------------ page
+
+    private String construireHtml(BulletinResponse b, Bulletin c, Etablissement e) {
+        List<String> colonnes = b.colonnes() != null ? b.colonnes() : List.of();
+        boolean plusieurs = colonnes.size() > 1;
+        int colsNotes = plusieurs ? colonnes.size() + 1 : 1;
+        int totalColonnes = 1 + colsNotes + 7;
+        String logo = vide(e.getLogo(), logoParDefaut);
+        String cachet = vide(e.getCachet(), cachetParDefaut);
+
+        StringBuilder h = new StringBuilder();
+        h.append("<!DOCTYPE html><html><head><meta charset=\"UTF-8\"/><style>").append(css()).append("</style></head><body>");
+        entete(h, b, e, logo);
+        identite(h, b, false);
 
         // ---------- Tableau des notes
         h.append("<table class=\"notes\"><thead><tr>");
@@ -181,7 +226,7 @@ public class PdfBulletinService {
         for (SousTotal g : groupes) {
             h.append("<tr class=\"groupe\"><td colspan=\"").append(totalColonnes).append("\">").append(esc(g.libelle())).append("</td></tr>");
             for (LigneMatiere m : matieres) {
-                if (!g.groupe().equals(m.groupe())) continue;
+                if (!g.groupe().equals(m.groupe()) || m.note() == null) continue;
                 h.append("<tr><td class=\"c-matiere\"><b>").append(esc(m.matiere().toUpperCase(Locale.FRENCH))).append("</b>")
                         .append(" &gt;&gt; ").append(esc(m.enseignant()));
                 if (m.competence() != null && !m.competence().isBlank()) {
@@ -300,6 +345,220 @@ public class PdfBulletinService {
         return h.toString();
     }
 
+    // ------------------------------------------------------------------ modèle technique
+
+    private String construireHtmlTechnique(BulletinResponse b, Bulletin c, Etablissement e) {
+        List<String> colonnes = b.colonnes() != null ? b.colonnes() : List.of();
+        boolean plusieurs = colonnes.size() > 1;
+        boolean trimestre = b.trimestre() != null && b.trimestre().startsWith("Trimestre");
+        int colsEval = plusieurs ? colonnes.size() : 0;
+        String logo = vide(e.getLogo(), logoParDefaut);
+        String cachet = vide(e.getCachet(), cachetParDefaut);
+        String sexe = b.sexe();
+
+        StringBuilder h = new StringBuilder();
+        h.append("<!DOCTYPE html><html><head><meta charset=\"UTF-8\"/><style>").append(css()).append(cssTechnique())
+                .append("</style></head><body>");
+        entete(h, b, e, logo);
+        identite(h, b, true);
+
+        // ---------- Tableau des notes
+        h.append("<table class=\"notes tech\"><thead><tr>");
+        h.append("<th class=\"t-matiere\">Matière &gt;&gt; Enseignant</th><th class=\"t-comp\">Compétences visées</th>");
+        if (plusieurs) {
+            for (int i = 0; i < colonnes.size(); i++) {
+                String libelle = colonnes.get(i);
+                if (trimestre && b.sequences() != null && i < b.sequences().size()) {
+                    libelle = "Éval. " + b.sequences().get(i).replace("Séquence", "").trim();
+                }
+                h.append("<th>").append(esc(libelle)).append(" /20</th>");
+            }
+        }
+        h.append("<th>Note /20</th><th>Cf.</th><th>Note x Cf.</th><th>C</th><th>Rg</th><th>Moy. gén.</th>")
+                .append("<th>1er - D. note</th><th class=\"t-app\">Appréciation</th><th class=\"t-visa\">Visa</th>");
+        h.append("</tr></thead><tbody>");
+
+        List<LigneMatiere> lignes = b.matieres() != null ? b.matieres() : List.of();
+        Map<String, SousTotal> sousTotaux = new LinkedHashMap<>();
+        if (b.groupesTechniques() != null) b.groupesTechniques().forEach(g -> sousTotaux.put(g.groupe(), g));
+        int avantNote = 2 + colsEval;
+
+        for (var groupe : BulletinService.GROUPES_TECHNIQUES.entrySet()) {
+            List<LigneMatiere> duGroupe = new ArrayList<>(lignes.stream()
+                    .filter(l -> groupe.getKey().equals(BulletinService.groupeTechnique(l.groupe()))).toList());
+            if (duGroupe.isEmpty()) continue;
+            duGroupe.sort(Comparator.comparing(LigneMatiere::matiere, String.CASE_INSENSITIVE_ORDER));
+            for (LigneMatiere l : duGroupe) {
+                boolean notee = l.note() != null;
+                h.append("<tr><td class=\"t-matiere\"><b>").append(esc(l.matiere().toUpperCase(Locale.FRENCH))).append("</b>")
+                        .append(" &gt;&gt; ").append(esc(l.enseignant())).append("</td>")
+                        .append("<td class=\"t-comp\">").append(esc(vide(l.competence(), ""))).append("</td>");
+                for (int i = 0; i < colsEval; i++) {
+                    Double v = l.notesSequences() != null && i < l.notesSequences().size() ? l.notesSequences().get(i) : null;
+                    h.append("<td class=\"ctr\">").append(v == null ? "/" : n(v)).append("</td>");
+                }
+                h.append("<td class=\"ctr\"><b>").append(notee ? n(l.note()) : "/").append("</b></td>")
+                        .append("<td class=\"ctr\">").append(esc(l.coefficient())).append("</td>")
+                        .append("<td class=\"ctr\">").append(notee ? n(l.total()) : "/").append("</td>")
+                        .append("<td class=\"ctr\">").append(notee ? esc(l.cote()) : "/").append("</td>")
+                        .append("<td class=\"ctr\">").append(notee ? rang(l.rang(), sexe) : "/").append("</td>")
+                        .append("<td class=\"ctr\">").append(n(l.moyenneClasseMatiere())).append("</td>")
+                        .append("<td class=\"ctr\">").append(ecart(l.moyenneMax(), l.moyenneMin())).append("</td>")
+                        .append("<td class=\"ctr\">").append(esc(notee ? l.observation() : l.appreciation())).append("</td>")
+                        .append("<td></td></tr>");
+            }
+            SousTotal g = sousTotaux.get(groupe.getKey());
+            h.append("<tr class=\"sous-total\"><td colspan=\"").append(avantNote).append("\">").append(esc(groupe.getValue()));
+            if (g != null) h.append(" — moyenne : ").append(n(g.moyenne())).append(" / 20");
+            h.append("</td>");
+            if (g == null) {
+                h.append("<td colspan=\"9\"></td></tr>");
+                continue;
+            }
+            h.append("<td class=\"ctr\">").append(n(g.moyenne())).append("</td>")
+                    .append("<td class=\"ctr\">").append(esc(g.totalCoefficients())).append("</td>")
+                    .append("<td class=\"ctr\">").append(n(g.totalPoints())).append("</td>")
+                    .append("<td class=\"ctr\">").append(g.moyenne() != null ? BulletinService.cote(g.moyenne()) : "").append("</td>")
+                    .append("<td class=\"ctr\">").append(rang(g.rang(), sexe)).append("</td>")
+                    .append("<td class=\"ctr\">").append(n(g.moyenneClasse())).append("</td>")
+                    .append("<td class=\"ctr\">").append(ecart(g.moyenneMax(), g.moyenneMin())).append("</td>")
+                    .append("<td class=\"ctr\">").append(g.moyenne() != null ? BulletinService.observation(g.moyenne()) : "").append("</td>")
+                    .append("<td></td></tr>");
+        }
+        // Aucune note sur la période : pas de moyenne, cote ni appréciation
+        boolean note = b.totalCoefficients() != null && b.totalCoefficients() > 0;
+        h.append("<tr class=\"total\"><td colspan=\"").append(avantNote).append("\">TOTAL GÉNÉRAL</td>")
+                .append("<td class=\"ctr\">").append(note ? n(b.moyenneGenerale()) : "/").append("</td>")
+                .append("<td class=\"ctr\">").append(esc(b.totalCoefficients())).append("</td>")
+                .append("<td class=\"ctr\">").append(note ? n(b.totalPoints()) : "/").append("</td>")
+                .append("<td class=\"ctr\">").append(note ? esc(b.cote()) : "/").append("</td>")
+                .append("<td class=\"ctr\">").append(note ? rang(b.rang(), sexe) : "/").append("</td>")
+                .append("<td class=\"ctr\">").append(n(b.moyenneClasse())).append("</td>")
+                .append("<td class=\"ctr\">").append(ecart(b.moyennePlusForte(), b.moyennePlusFaible())).append("</td>")
+                .append("<td class=\"ctr\">").append(note ? esc(b.observation()) : "/").append("</td><td></td></tr>");
+        h.append("</tbody></table>");
+
+        // ---------- Travail / Discipline / Classe
+        BulletinResponse.Merites me = b.merites() != null ? b.merites() : new BulletinResponse.Merites(false, false, false, false, false);
+        Map<String, Integer> parNiveau = new LinkedHashMap<>();
+        for (String niveau : List.of("CTBA", "CBA", "CA", "CMA", "CNA")) parNiveau.put(niveau, 0);
+        for (LigneMatiere l : lignes) {
+            if (l.note() != null && parNiveau.containsKey(l.observation())) parNiveau.merge(l.observation(), 1, Integer::sum);
+        }
+        h.append("<table class=\"blocs tech\"><tr><th colspan=\"3\">TRAVAIL</th><th colspan=\"2\">DISCIPLINE</th><th>CLASSE</th></tr>");
+        h.append("<tr class=\"sous-th\"><td>MOYENNE</td><td>MÉRITES</td><td>APPRÉCIATIONS</td><td colspan=\"2\"></td><td></td></tr><tr>");
+        h.append("<td>")
+                .append(ligne("Total gén.", n(b.totalPoints())))
+                .append(ligne("Total gén. coefs", esc(b.totalCoefficients())))
+                .append(ligne(trimestre ? "Moy. trim." : "Moyenne", "<b>" + (note ? n(b.moyenneGenerale()) : "/") + "</b>"))
+                .append(ligne(trimestre ? "Rang trim." : "Rang", "<b>" + rang(b.rang(), sexe) + " sur " + esc(b.effectifClasse()) + "</b>"))
+                .append(ligne("Appréciation", note ? esc(b.appreciationMoyenne()) : "Non classé(e)"))
+                .append("</td>");
+        h.append("<td>")
+                .append(ligne("Tab. d'honneur", ouiNon(me.tableauHonneur())))
+                .append(ligne("Encouragements", ouiNon(me.encouragements())))
+                .append(ligne("Félicitations", ouiNon(me.felicitations())))
+                .append(ligne("Avert. travail", ouiNon(me.avertissementTravail())))
+                .append(ligne("Blâme travail", ouiNon(me.blameTravail())))
+                .append("</td><td>");
+        parNiveau.forEach((niveau, nombre) -> h.append(ligne(niveau, String.valueOf(nombre))));
+        h.append("</td>");
+        h.append("<td>")
+                .append(ligne("Abs. justifiées", (c != null ? entier(c.getAbsencesJustifiees()) : 0) + " h"))
+                .append(ligne("Abs. non justifiées", (c != null ? entier(c.getAbsencesNonJustifiees()) : 0) + " h"))
+                .append(ligne("Nb retards", String.valueOf(c != null ? entier(c.getRetards()) : 0)))
+                .append(ligne("Consignes", (c != null ? entier(c.getConsignesHeures()) : 0) + " h"))
+                .append("</td><td>")
+                .append(ligne("Avert. conduite", ouiNon(c != null && Boolean.TRUE.equals(c.getAvertissementConduite()))))
+                .append(ligne("Blâme conduite", ouiNon(c != null && Boolean.TRUE.equals(c.getBlameConduite()))))
+                .append(ligne("Exclusion temp.", (c != null ? entier(c.getExclusionJours()) : 0) + " j"))
+                .append(ligne("Exclusion déf.", ouiNon(c != null && Boolean.TRUE.equals(c.getExclusionDefinitive()))))
+                .append("</td>");
+        h.append("<td>")
+                .append(ligne("Moy. générale", n(b.moyenneClasse())))
+                .append(ligne("Moy. dernier", n(b.moyennePlusFaible())))
+                .append(ligne("Moy. 1er", n(b.moyennePlusForte())))
+                .append(ligne("Nbr admis", esc(b.nombreAdmis())))
+                .append(ligne("Effectif", esc(b.effectifClasse())))
+                .append(ligne("Taux de réussite", b.tauxReussite() == null ? "—" : String.format(Locale.FRANCE, "%.2f %%", b.tauxReussite())))
+                .append("</td></tr></table>");
+
+        // ---------- Rappel des moyennes et matières à travailler
+        h.append("<table class=\"bas\"><tr><td>");
+        h.append("<b>RAPPEL DES MOYENNES</b> — ").append(esc(b.trimestre())).append(" : moyenne de l'élève <b>")
+                .append(note ? n(b.moyenneGenerale()) : "/").append("</b>, rang <b>").append(rang(b.rang(), sexe)).append(" sur ")
+                .append(esc(b.effectifClasse())).append("</b><br/>");
+        List<Rappel> trimestres = b.rappelsTrimestres() != null ? b.rappelsTrimestres() : List.of();
+        List<String> morceaux = new ArrayList<>();
+        for (Rappel r : trimestres) {
+            String libelle = r.libelle().replace("Trimestre ", "M. trim. ");
+            morceaux.add(esc(libelle) + " : <b>" + n(r.moyenne()) + "</b>" + (r.rang() != null ? " (" + rang(r.rang(), sexe) + ")" : ""));
+        }
+        h.append(String.join(" &#160;&#160;|&#160;&#160; ", morceaux)).append("</td></tr>");
+        List<String> efforts = lignes.stream().filter(l -> l.note() != null && l.note() < 10)
+                .map(l -> esc(l.matiere().toUpperCase(Locale.FRENCH)) + " (" + n(l.note()) + ")").toList();
+        h.append("<tr><td><b>Matières nécessitant des efforts :</b> ")
+                .append(efforts.isEmpty() ? "aucune" : String.join(" - ", efforts)).append("</td></tr></table>");
+
+        // ---------- Conseil de classe
+        String appreciation = c != null ? vide(c.getAppreciationGenerale(), "") : "";
+        String decision = c != null ? vide(c.getDecision(), "") : "";
+        String discipline = c != null ? vide(c.getDiscipline(), "") : "";
+        h.append("<div class=\"conseil\">");
+        if (!discipline.isEmpty()) h.append("<p><span class=\"lbl\">Conduite :</span> ").append(esc(discipline)).append("</p>");
+        h.append("<p><span class=\"lbl\">Appréciation du conseil de classe :</span> ").append(esc(appreciation)).append("</p>");
+        h.append("<p><span class=\"lbl\">DÉCISION DU CONSEIL DE CLASSE :</span> <b>")
+                .append(decision.isEmpty() ? "........................................................" : esc(decision)).append("</b></p>");
+        h.append("</div>");
+
+        h.append("<p class=\"abrev\"><b>Définition des abréviations :</b> Cf. : coefficient — C : cote — Rg : rang — ")
+                .append("Moy. gén. : moyenne de la classe dans la matière — 1er - D. note : meilleure et plus faible moyenne de la classe — ")
+                .append("CTBA : compétence très bien acquise (16-20) — CBA : bien acquise (14-16) — CA : acquise (12-14) — ")
+                .append("CMA : moyennement acquise (10-12) — CNA : non acquise (&lt; 10).</p>");
+
+        // ---------- Signatures
+        String ville = vide(e.getVille(), "");
+        h.append("<p class=\"fait\">Fait à ").append(ville.isEmpty() ? "......................" : esc(ville))
+                .append(", le ......................</p>");
+        h.append("<table class=\"signatures\"><tr>")
+                .append("<td>Visa du parent ou tuteur</td>")
+                .append("<td>Visa du professeur principal</td>")
+                .append("<td>Visa de l'administration</td>")
+                .append("</tr><tr class=\"espace\"><td></td><td></td><td>");
+        if (!cachet.isEmpty()) h.append("<img src=\"").append(cachet).append("\" class=\"cachet\"/><br/>");
+        h.append("<b>").append(esc(vide(e.getChefTitre(), "Le Chef d'établissement"))).append("</b>");
+        if (e.getChefNom() != null && !e.getChefNom().isBlank()) h.append("<br/>").append(esc(e.getChefNom()));
+        h.append("</td></tr></table>");
+
+        h.append("</body></html>");
+        return h.toString();
+    }
+
+    /** « 16,00 - 4,00 » : plus forte et plus faible moyenne de la classe. */
+    private static String ecart(Double max, Double min) {
+        if (max == null || min == null) return "—";
+        return n(max) + " - " + n(min);
+    }
+
+    private static String ouiNon(boolean v) {
+        return v ? "<b>OUI</b>" : "NON";
+    }
+
+    private static String cssTechnique() {
+        return """
+            table.tech th { font-size: 6.5px; }
+            table.tech td { font-size: 7px; }
+            .t-matiere { width: 22%; text-align: left; }
+            .t-comp { width: 18%; text-align: left; font-size: 6.3px; font-style: italic; }
+            .t-app { width: 7%; }
+            .t-visa { width: 4%; }
+            table.blocs.tech td { width: auto; }
+            tr.sous-th td { background-color: #eef1f4; font-weight: bold; text-align: center; font-size: 7px; }
+            .abrev { font-size: 6.3px; margin: 3px 0 0; }
+            .fait { text-align: right; margin: 4px 10px 0 0; font-size: 7.5px; }
+            """;
+    }
+
     private static String ligne(String libelle, String valeur) {
         return "<div class=\"ligne\"><span class=\"lbl\">" + esc(libelle) + " :</span> " + valeur + "</div>";
     }
@@ -324,6 +583,8 @@ public class PdfBulletinService {
 
             table.infos { margin-bottom: 4px; }
             table.infos td { border: 1px solid #777; padding: 2px 3px; }
+            table.infos td.photo { width: 52px; padding: 1px; text-align: center; vertical-align: middle; }
+            img.photo { width: 48px; height: 60px; }
 
             table.notes th, table.notes td { border: 1px solid #333; padding: 1.5px 2px; }
             table.notes th { background-color: #d9d9d9; font-size: 7px; text-align: center; }

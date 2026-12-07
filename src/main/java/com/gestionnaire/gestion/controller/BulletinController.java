@@ -71,9 +71,10 @@ public class BulletinController {
     @PostMapping("/generer-pdf")
     @Transactional
     public ResponseEntity<byte[]> genererPdf(@Valid @RequestBody CompletBulletinRequest request) {
+        String modele = PdfBulletinService.modele(request.modele());
         BulletinResponse calcule = bulletinService.genererBulletin(request.eleveId(), request.trimestre(), request.anneeScolaire());
         Bulletin bulletin = bulletinService.enregistrerInfos(request);
-        byte[] pdf = pdfBulletinService.genererPdf(calcule, bulletin);
+        byte[] pdf = pdfBulletinService.genererPdf(calcule, bulletin, modele);
         bulletin.setPdfData(pdf);
         bulletinRepository.save(bulletin);
         return pdf(pdf, "bulletin.pdf", "application/pdf");
@@ -92,7 +93,9 @@ public class BulletinController {
     /** Bulletins de toute une classe dans un ZIP, avec les infos et décisions enregistrées pour chaque élève. */
     @GetMapping("/classe/{classeId}/pdf-lot")
     public ResponseEntity<byte[]> genererPdfClasse(@PathVariable Long classeId, @RequestParam String trimestre,
-                                                   @RequestParam(required = false) String anneeScolaire) throws IOException {
+                                                   @RequestParam(required = false) String anneeScolaire,
+                                                   @RequestParam(required = false) String modele) throws IOException {
+        String choix = PdfBulletinService.modele(modele);
         String annee = anneeService.libelle(anneeScolaire);
         List<Inscription> inscriptions = inscriptionRepository.findByClasseIdAndAnneeScolaire(classeId, annee);
         if (inscriptions.isEmpty()) {
@@ -100,12 +103,13 @@ public class BulletinController {
         }
 
         ByteArrayOutputStream zipBuffer = new ByteArrayOutputStream();
+        BulletinService.Cache cache = new BulletinService.Cache();
         try (ZipOutputStream zos = new ZipOutputStream(zipBuffer)) {
             for (Inscription inscription : inscriptions) {
                 var eleve = inscription.getEleve();
-                BulletinResponse calcule = bulletinService.genererBulletin(eleve.getId(), trimestre, annee);
+                BulletinResponse calcule = bulletinService.genererBulletin(eleve.getId(), trimestre, annee, cache);
                 Bulletin infos = bulletinService.bulletinOuParDefaut(eleve, trimestre, annee);
-                byte[] pdf = pdfBulletinService.genererPdf(calcule, infos);
+                byte[] pdf = pdfBulletinService.genererPdf(calcule, infos, choix);
                 String nomFichier = ("bulletin-" + eleve.getNom() + "-" + eleve.getPrenom() + "-" + eleve.getId() + ".pdf")
                         .replaceAll("[\\\\/:*?\"<>|]", "_");
                 zos.putNextEntry(new ZipEntry(nomFichier));

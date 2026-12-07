@@ -3,6 +3,7 @@ package com.gestionnaire.gestion.controller;
 import com.gestionnaire.gestion.dto.EleveRequest;
 import com.gestionnaire.gestion.dto.EleveResponse;
 import com.gestionnaire.gestion.entity.Eleve;
+import com.gestionnaire.gestion.entity.PhotoEleve;
 import com.gestionnaire.gestion.exception.Erreurs;
 import com.gestionnaire.gestion.repository.*;
 import jakarta.validation.Valid;
@@ -10,7 +11,10 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 @RestController
 @RequestMapping("/api/eleves")
@@ -22,10 +26,18 @@ public class EleveController {
     private final InscriptionRepository inscriptionRepository;
     private final BulletinRepository bulletinRepository;
     private final AbsenceRepository absenceRepository;
+    private final PhotoEleveRepository photoRepository;
+
+    /** Taille maximale d'une photo (l'application la réduit avant l'envoi). */
+    private static final int TAILLE_MAX_PHOTO = 1024 * 1024;
+
+    public record PhotoDto(String image) {}
 
     public EleveController(EleveRepository eleveRepository, NoteRepository noteRepository,
                            PaiementRepository paiementRepository, InscriptionRepository inscriptionRepository,
-                           BulletinRepository bulletinRepository, AbsenceRepository absenceRepository) {
+                           BulletinRepository bulletinRepository, AbsenceRepository absenceRepository,
+                           PhotoEleveRepository photoRepository) {
+        this.photoRepository = photoRepository;
         this.eleveRepository = eleveRepository;
         this.noteRepository = noteRepository;
         this.paiementRepository = paiementRepository;
@@ -36,15 +48,52 @@ public class EleveController {
 
     @GetMapping
     public List<EleveResponse> getAll() {
+        Set<Long> avecPhoto = new HashSet<>(photoRepository.idsAvecPhoto());
         return eleveRepository.findAll().stream()
                 .sorted(Comparator.comparing(Eleve::getNom, String.CASE_INSENSITIVE_ORDER)
                         .thenComparing(Eleve::getPrenom, String.CASE_INSENSITIVE_ORDER))
-                .map(EleveController::toResponse).toList();
+                .map(e -> toResponse(e, avecPhoto.contains(e.getId()))).toList();
     }
 
     @GetMapping("/{id}")
     public EleveResponse getById(@PathVariable Long id) {
-        return toResponse(trouver(id));
+        return toResponse(trouver(id), photoRepository.existsById(id));
+    }
+
+    /** Photo de l'élève en data URL ({"image": null} s'il n'en a pas). */
+    @GetMapping("/{id}/photo")
+    public Map<String, String> getPhoto(@PathVariable Long id) {
+        trouver(id);
+        String image = photoRepository.findById(id).map(PhotoEleve::getImage).orElse(null);
+        return java.util.Collections.singletonMap("image", image);
+    }
+
+    /** Enregistre ou remplace la photo (data URL JPEG ou PNG) ; une valeur vide la supprime. */
+    @PutMapping("/{id}/photo")
+    public EleveResponse enregistrerPhoto(@PathVariable Long id, @RequestBody PhotoDto d) {
+        Eleve eleve = trouver(id);
+        String image = d == null || d.image() == null || d.image().isBlank() ? null : d.image().trim();
+        if (image == null) {
+            photoRepository.deleteById(id);
+            return toResponse(eleve, false);
+        }
+        if (!image.matches("^data:image/(png|jpeg|jpg);base64,[A-Za-z0-9+/=]+$")) {
+            throw Erreurs.invalide("La photo doit être une image JPEG ou PNG.");
+        }
+        if (image.length() > TAILLE_MAX_PHOTO * 4 / 3) {
+            throw Erreurs.invalide("La photo est trop lourde (1 Mo au maximum).");
+        }
+        PhotoEleve photo = photoRepository.findById(id).orElseGet(() -> new PhotoEleve(id, image));
+        photo.setImage(image);
+        photoRepository.save(photo);
+        return toResponse(eleve, true);
+    }
+
+    @DeleteMapping("/{id}/photo")
+    public EleveResponse supprimerPhoto(@PathVariable Long id) {
+        Eleve eleve = trouver(id);
+        if (photoRepository.existsById(id)) photoRepository.deleteById(id);
+        return toResponse(eleve, false);
     }
 
     @PostMapping
@@ -56,7 +105,7 @@ public class EleveController {
                 request.sexe(), request.nomParent(), request.telephoneParent(),
                 matricule, request.lieuNaissance()
         );
-        return toResponse(eleveRepository.save(eleve));
+        return toResponse(eleveRepository.save(eleve), false);
     }
 
     @PutMapping("/{id}")
@@ -72,7 +121,7 @@ public class EleveController {
         eleve.setTelephoneParent(request.telephoneParent());
         eleve.setMatricule(matricule);
         eleve.setLieuNaissance(request.lieuNaissance());
-        return toResponse(eleveRepository.save(eleve));
+        return toResponse(eleveRepository.save(eleve), photoRepository.existsById(id));
     }
 
     @DeleteMapping("/{id}")
@@ -88,6 +137,7 @@ public class EleveController {
             throw Erreurs.conflit("Impossible de supprimer " + eleve.getPrenom() + " " + eleve.getNom()
                     + " : cet élève a des " + String.join(", ", liens) + ". Son historique doit être conservé.");
         }
+        if (photoRepository.existsById(id)) photoRepository.deleteById(id);
         eleveRepository.delete(eleve);
     }
 
@@ -107,11 +157,15 @@ public class EleveController {
     }
 
     static EleveResponse toResponse(Eleve eleve) {
+        return toResponse(eleve, null);
+    }
+
+    static EleveResponse toResponse(Eleve eleve, Boolean aPhoto) {
         return new EleveResponse(
                 eleve.getId(), eleve.getNom(), eleve.getPrenom(),
                 eleve.getDateNaissance(), eleve.getSexe(),
                 eleve.getNomParent(), eleve.getTelephoneParent(),
-                eleve.getMatricule(), eleve.getLieuNaissance()
+                eleve.getMatricule(), eleve.getLieuNaissance(), aPhoto
         );
     }
 }

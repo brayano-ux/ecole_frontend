@@ -18,7 +18,7 @@ public record MatiereRequest(
         @Min(value = 1, message = "Le coefficient doit être au moins 1.")
         @Max(value = 20, message = "Le coefficient ne peut pas dépasser 20.") Integer coefficient,
         @Valid List<ClasseCoefficient> classes,
-        /** LITTERAIRE, SCIENTIFIQUE ou COMPLEMENTAIRE */
+        /** LITTERAIRE, SCIENTIFIQUE, PROFESSIONNEL (technique) ou COMPLEMENTAIRE */
         String groupe
 ) {
     public record ClasseCoefficient(

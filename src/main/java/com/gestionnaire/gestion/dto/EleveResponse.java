@@ -11,5 +11,7 @@ public record EleveResponse(
         String nomParent,
         String telephoneParent,
         String matricule,
-        String lieuNaissance
+        String lieuNaissance,
+        /** L'élève a une photo (null quand l'information n'a pas été chargée) */
+        Boolean aPhoto
 ) {}

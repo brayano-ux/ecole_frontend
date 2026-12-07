@@ -96,6 +96,8 @@ public class Bulletin {
     private Boolean avertissementConduite = false;
     @Column(name = "blame_conduite")
     private Boolean blameConduite = false;
+    @Column(name = "exclusion_definitive")
+    private Boolean exclusionDefinitive = false;
 
     public Integer getExclusionJours() { return exclusionJours; }
     public void setExclusionJours(Integer v) { this.exclusionJours = v; }
@@ -105,4 +107,6 @@ public class Bulletin {
     public void setAvertissementConduite(Boolean v) { this.avertissementConduite = v; }
     public Boolean getBlameConduite() { return blameConduite; }
     public void setBlameConduite(Boolean v) { this.blameConduite = v; }
+    public Boolean getExclusionDefinitive() { return exclusionDefinitive; }
+    public void setExclusionDefinitive(Boolean v) { this.exclusionDefinitive = v; }
 }
