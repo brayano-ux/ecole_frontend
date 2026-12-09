@@ -8,6 +8,8 @@ import com.gestionnaire.gestion.entity.User;
 import com.gestionnaire.gestion.exception.Erreurs;
 import com.gestionnaire.gestion.repository.UserRepository;
 import com.gestionnaire.gestion.security.JwtService;
+import com.gestionnaire.gestion.security.LimiteConnexions;
+import jakarta.servlet.http.HttpServletRequest;
 import com.gestionnaire.gestion.security.UtilisateurCourant;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -23,9 +25,12 @@ public class AuthController {
     private final JwtService jwtService;
     private final PasswordEncoder passwordEncoder;
     private final UtilisateurCourant utilisateurCourant;
+    private final LimiteConnexions limite;
 
     public AuthController(UserRepository userRepository, JwtService jwtService,
-                          PasswordEncoder passwordEncoder, UtilisateurCourant utilisateurCourant) {
+                          PasswordEncoder passwordEncoder, UtilisateurCourant utilisateurCourant,
+                          LimiteConnexions limite) {
+        this.limite = limite;
         this.userRepository = userRepository;
         this.jwtService = jwtService;
         this.passwordEncoder = passwordEncoder;
@@ -33,16 +38,19 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    public LoginResponse login(@RequestBody LoginRequest request) {
+    public LoginResponse login(@RequestBody LoginRequest request, HttpServletRequest http) {
         if (request.email() == null || request.motDePasse() == null) {
             throw identifiantsIncorrects();
         }
-        User user = userRepository.findByEmailIgnoreCase(request.email().trim())
-                .orElseThrow(this::identifiantsIncorrects);
+        String poste = http.getRemoteAddr();
+        limite.verifier(poste, request.email());
+        User user = userRepository.findByEmailIgnoreCase(request.email().trim()).orElse(null);
 
-        if (!passwordEncoder.matches(request.motDePasse(), user.getMotDePasse())) {
+        if (user == null || !passwordEncoder.matches(request.motDePasse(), user.getMotDePasse())) {
+            limite.echec(poste, request.email());
             throw identifiantsIncorrects();
         }
+        limite.reussite(poste, request.email());
 
         String token = jwtService.generateToken(user.getId(), user.getRole().name());
         return new LoginResponse(token, new LoginResponse.UserInfo(

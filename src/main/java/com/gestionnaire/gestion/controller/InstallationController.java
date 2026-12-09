@@ -8,6 +8,7 @@ import com.gestionnaire.gestion.exception.Erreurs;
 import com.gestionnaire.gestion.repository.EtablissementRepository;
 import com.gestionnaire.gestion.repository.UserRepository;
 import com.gestionnaire.gestion.security.JwtService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
@@ -27,7 +28,11 @@ import java.util.Arrays;
 @RequestMapping("/api/installation")
 public class InstallationController {
 
-    public record Etat(boolean aInstaller, boolean modeBureau) {}
+    /**
+     * installationIci : la première configuration peut se faire depuis ce poste
+     * (sur un serveur multi-postes, seulement depuis le PC serveur lui-même).
+     */
+    public record Etat(boolean aInstaller, boolean modeBureau, boolean modeServeur, boolean installationIci) {}
 
     public record InstallationRequest(
             @NotBlank(message = "Le nom de l'établissement est obligatoire.") @Size(max = 200) String nomEtablissement,
@@ -45,6 +50,7 @@ public class InstallationController {
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final boolean modeBureau;
+    private final boolean modeServeur;
 
     public InstallationController(UserRepository userRepository, EtablissementRepository etablissementRepository,
                                   PasswordEncoder passwordEncoder, JwtService jwtService, Environment env) {
@@ -53,17 +59,31 @@ public class InstallationController {
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
         this.modeBureau = Arrays.asList(env.getActiveProfiles()).contains("bureau");
+        this.modeServeur = Arrays.asList(env.getActiveProfiles()).contains("serveur");
     }
 
     @GetMapping
-    public Etat etat() {
-        return new Etat(userRepository.count() == 0, modeBureau);
+    public Etat etat(HttpServletRequest http) {
+        return new Etat(userRepository.count() == 0, modeBureau, modeServeur, installationPermise(http));
+    }
+
+    /** Sur le serveur de l'école, personne d'autre sur le réseau ne peut s'attribuer le compte administrateur. */
+    private boolean installationPermise(HttpServletRequest http) {
+        if (!modeServeur) return true;
+        try {
+            return java.net.InetAddress.getByName(http.getRemoteAddr()).isLoopbackAddress();
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     /** Crée le premier compte (administrateur) et connecte directement l'utilisateur. */
     @PostMapping
     @Transactional
-    public synchronized LoginResponse installer(@Valid @RequestBody InstallationRequest r) {
+    public synchronized LoginResponse installer(@Valid @RequestBody InstallationRequest r, HttpServletRequest http) {
+        if (!installationPermise(http)) {
+            throw Erreurs.interdit("La première configuration se fait sur le PC serveur de l'école.");
+        }
         if (userRepository.count() > 0) {
             throw Erreurs.conflit("L'application est déjà configurée : connectez-vous avec votre compte.");
         }

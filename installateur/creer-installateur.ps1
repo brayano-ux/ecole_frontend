@@ -1,5 +1,6 @@
 ﻿# =====================================================================
-# Fabrique la version installable d'École Numérique (un poste, une base).
+# Fabrique la version installable d'École Numérique (multi-postes :
+# un PC serveur garde la base, les autres postes s'y connectent).
 #   1. compile les pages (Angular) et le serveur (Spring Boot)
 #   2. crée l'application autonome avec Java intégré (jpackage)
 #   3. emballe le tout en EcoleNumerique-Setup-<version>.exe (Inno Setup 6)
@@ -8,7 +9,7 @@
 # Résultat : gestion\installateur\sortie\
 # =====================================================================
 param(
-    [string]$Version = "1.0.0"
+    [string]$Version = "2.0.0"
 )
 $ErrorActionPreference = "Stop"
 
@@ -53,6 +54,13 @@ $icone = Join-Path $travail "EcoleNumerique.ico"
 if ($LASTEXITCODE -ne 0) { throw "Échec de la création de l'icône." }
 
 Etape "Application autonome avec Java intégré (jpackage)"
+# Second programme : le serveur de l'école, démarré par Windows (sans fenêtre)
+$serveurProps = Join-Path $travail "EcoleNumeriqueServeur.properties"
+@"
+arguments=--serveur
+java-options=-Dapp.frontend.dir=`$APPDIR/../web -Xmx1024m -Dfile.encoding=UTF-8
+win-console=false
+"@ | Set-Content -Path $serveurProps -Encoding ASCII
 $image = Join-Path $travail "image"
 $modules = "java.base,java.desktop,java.sql,java.naming,java.management,java.instrument,java.logging,java.xml," +
            "java.prefs,java.scripting,java.security.jgss,java.net.http,java.compiler,java.transaction.xa,java.rmi," +
@@ -66,7 +74,8 @@ $modules = "java.base,java.desktop,java.sql,java.naming,java.management,java.ins
     --icon $icone `
     --input $entree `
     --main-jar "EcoleNumerique.jar" `
-    --arguments "--bureau" `
+    --arguments "--poste" `
+    --add-launcher "EcoleNumeriqueServeur=$serveurProps" `
     --java-options '-Dapp.frontend.dir=$APPDIR\..\web' `
     --java-options "-Xmx768m" `
     --java-options "-Dfile.encoding=UTF-8" `
