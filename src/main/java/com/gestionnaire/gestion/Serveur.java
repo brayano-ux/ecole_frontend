@@ -2,6 +2,7 @@ package com.gestionnaire.gestion;
 
 import com.gestionnaire.gestion.entity.Etablissement;
 import com.gestionnaire.gestion.repository.EtablissementRepository;
+import com.gestionnaire.gestion.security.RecuperationAdmin;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.SpringApplication;
@@ -30,6 +31,8 @@ import java.util.Properties;
  * - écoute sur le réseau local (port 18080 par défaut, réglable dans parametres.properties) ;
  * - répond aux postes qui cherchent le serveur (UDP, port suivant) ;
  * - s'arrête proprement quand le fichier « arreter » apparaît dans le dossier des données (mises à jour) ;
+ * - donne un mot de passe provisoire à l'administrateur quand le fichier « reinitialiser-admin » apparaît
+ *   (secours, fichier créé par un administrateur Windows du PC serveur) ;
  * - au premier démarrage, reprend la base de la version « un poste » si l'installateur l'a signalée.
  */
 public final class Serveur {
@@ -135,7 +138,7 @@ public final class Serveur {
             return;
         }
         // l'installateur peut écrire le fichier en UTF-8 avec BOM
-        Path ancien = Paths.get(Files.readString(indication, StandardCharsets.UTF_8).replace("﻿", "").trim());
+        Path ancien = Paths.get(Files.readString(indication, StandardCharsets.UTF_8).replace("\uFEFF", "").trim());
         if (!Files.isRegularFile(ancien.resolve("base").resolve("ecole.mv.db"))) {
             Files.move(indication, donnees.resolve("ancienne-base.introuvable.txt"), StandardCopyOption.REPLACE_EXISTING);
             return;
@@ -221,6 +224,35 @@ public final class Serveur {
         t.start();
     }
 
+    /**
+     * Le fichier « reinitialiser-admin » contient éventuellement l'email du compte visé.
+     * Le résultat va dans securite\reinitialisation-admin.txt (dossier réservé aux administrateurs Windows).
+     */
+    private static void reinitialiserAdmin(Path demande) {
+        Path resultat = donnees.resolve("securite").resolve("reinitialisation-admin.txt");
+        String texte;
+        try {
+            String email = Files.readString(demande, StandardCharsets.UTF_8).replace("\uFEFF", "").trim();
+            Files.deleteIfExists(demande);
+            RecuperationAdmin.Resultat r = contexte.getBean(RecuperationAdmin.class).reinitialiser(email);
+            texte = "email=" + r.email() + "\nnom=" + r.nom() + "\nmotDePasse=" + r.motDePasse() + "\n";
+        } catch (IllegalArgumentException e) {
+            texte = "erreur=" + e.getMessage() + "\n";
+        } catch (Exception e) {
+            log.error("Réinitialisation du mot de passe administrateur impossible", e);
+            texte = "erreur=Réinitialisation impossible : " + e.getMessage() + "\n";
+        }
+        try {
+            Files.deleteIfExists(demande);
+            Files.createDirectories(resultat.getParent());
+            Path temporaire = resultat.resolveSibling("reinitialisation-admin.tmp");
+            Files.writeString(temporaire, texte, StandardCharsets.UTF_8);
+            Files.move(temporaire, resultat, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (IOException e) {
+            log.error("Résultat de la réinitialisation non écrit", e);
+        }
+    }
+
     private static String nomEtablissement() {
         try {
             return contexte.getBean(EtablissementRepository.class).findById(1L)
@@ -230,10 +262,17 @@ public final class Serveur {
         }
     }
 
-    /** Arrêt propre demandé par l'installateur (mise à jour, désinstallation) : fichier « arreter ». */
+    /**
+     * Arrêt propre demandé par l'installateur (mise à jour, désinstallation) : fichier « arreter ».
+     * Surveille aussi les demandes de secours « reinitialiser-admin ».
+     */
     private static void surveillerArret() throws InterruptedException {
         Path demande = donnees.resolve("arreter");
-        while (!Files.exists(demande)) Thread.sleep(2000);
+        Path secours = donnees.resolve("reinitialiser-admin");
+        while (!Files.exists(demande)) {
+            if (Files.exists(secours)) reinitialiserAdmin(secours);
+            Thread.sleep(2000);
+        }
         arret = true;
         log.info("Arrêt demandé : fermeture du serveur.");
         try {

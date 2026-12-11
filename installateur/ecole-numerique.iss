@@ -49,11 +49,13 @@ Name: "bureau"; Description: "Créer une icône sur le Bureau"; GroupDescription
 [Files]
 Source: "{#Source}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "serveur-windows.ps1"; DestDir: "{app}\outils"; Flags: ignoreversion
+Source: "debloquer-admin.ps1"; DestDir: "{app}\outils"; Flags: ignoreversion; Components: serveur
 ; copie utilisée avant l'installation pour arrêter proprement un serveur déjà installé
 Source: "serveur-windows.ps1"; Flags: dontcopy
 
 [Icons]
 Name: "{group}\École Numérique"; Filename: "{app}\EcoleNumerique.exe"
+Name: "{group}\Débloquer le compte administrateur"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\outils\debloquer-admin.ps1"""; IconFilename: "{app}\EcoleNumerique.exe"; Comment: "Mot de passe administrateur oublié : donne un mot de passe provisoire"; Components: serveur
 Name: "{group}\Désinstaller École Numérique"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\École Numérique"; Filename: "{app}\EcoleNumerique.exe"; Tasks: bureau
 

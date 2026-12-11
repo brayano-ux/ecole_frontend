@@ -57,6 +57,12 @@ public class LimiteConnexions {
         compteurs.remove(cleCompte(adresse, email));
     }
 
+    /** Lève le blocage d'un compte sur tous les postes (mot de passe réinitialisé). */
+    public void oublierCompte(String email) {
+        String fin = "|" + (email == null ? "" : email.trim().toLowerCase(Locale.ROOT));
+        compteurs.keySet().removeIf(cle -> cle.endsWith(fin));
+    }
+
     private void compter(String cle, int max, Duration blocage) {
         compteurs.compute(cle, (k, c) -> {
             Instant maintenant = Instant.now();

@@ -38,3 +38,7 @@ sauvegardes/
 # Fabrication de l installateur
 installateur/travail/
 installateur/sortie/
+
+### Tests d intégration ###
+tests-integration/sortie/
+tests-integration/__pycache__/
