@@ -31,9 +31,12 @@ public class BulletinService {
     public static final Map<String, String> GROUPES = new LinkedHashMap<>();
     static {
         GROUPES.put("LITTERAIRE", "MATIÈRES LITTÉRAIRES");
+        GROUPES.put("GENERAL", "MATIÈRES D'ENSEIGNEMENT GÉNÉRAL");
         GROUPES.put("SCIENTIFIQUE", "MATIÈRES SCIENTIFIQUES");
+        GROUPES.put("TECHNIQUE", "MATIÈRES D'ENSEIGNEMENT TECHNIQUE");
         GROUPES.put("PROFESSIONNEL", "MATIÈRES PROFESSIONNELLES");
         GROUPES.put("COMPLEMENTAIRE", "MATIÈRES COMPLÉMENTAIRES");
+        GROUPES.put("DIVERS", "MATIÈRES DIVERSES");
     }
 
     /** Groupes du bulletin de l'enseignement technique. */
@@ -46,8 +49,8 @@ public class BulletinService {
 
     /** Littéraires et scientifiques = enseignement général ; complémentaires = divers. */
     public static String groupeTechnique(String groupe) {
-        if ("LITTERAIRE".equals(groupe) || "SCIENTIFIQUE".equals(groupe)) return "GENERAL";
-        if ("PROFESSIONNEL".equals(groupe)) return "PROFESSIONNEL";
+        if ("LITTERAIRE".equals(groupe) || "GENERAL".equals(groupe) || "SCIENTIFIQUE".equals(groupe)) return "GENERAL";
+        if ("PROFESSIONNEL".equals(groupe) || "TECHNIQUE".equals(groupe)) return "PROFESSIONNEL";
         return "DIVERS";
     }
 

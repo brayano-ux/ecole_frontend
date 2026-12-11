@@ -1,5 +1,7 @@
 package com.gestionnaire.gestion.controller;
 
+import com.gestionnaire.gestion.service.BulletinService;
+
 import com.gestionnaire.gestion.dto.AffectationMatiereResponse;
 import com.gestionnaire.gestion.dto.MatiereRequest;
 import com.gestionnaire.gestion.dto.MatiereRequest.ClasseCoefficient;
@@ -76,9 +78,7 @@ public class MatiereController {
         if (request.coefficient() != null) {
             matiere.setCoefficient(request.coefficient());
         }
-        if (request.groupe() != null) {
-            matiere.setGroupe(groupe(request.groupe()));
-        }
+        matiere.setGroupe(groupe(request.groupe()));
         matiereRepository.save(matiere);
         if (request.classes() != null) {
             if (request.classes().isEmpty() && classeRepository.count() > 0) {
@@ -144,12 +144,16 @@ public class MatiereController {
                         .orElse(false));
     }
 
-    public static final java.util.Set<String> GROUPES = java.util.Set.of("LITTERAIRE", "SCIENTIFIQUE", "PROFESSIONNEL", "COMPLEMENTAIRE");
+    /** Groupes proposés à l'enregistrement d'une matière (ordre et libellés du bulletin : BulletinService.GROUPES). */
+    public static final java.util.Set<String> GROUPES = BulletinService.GROUPES.keySet();
 
     private static String groupe(String g) {
-        if (g == null || g.isBlank()) return "COMPLEMENTAIRE";
+        if (g == null || g.isBlank()) {
+            throw Erreurs.invalide("Choisissez le groupe de la matière : enseignement général, technique, scientifique, "
+                    + "professionnel, complémentaire ou divers.");
+        }
         String v = g.trim().toUpperCase();
-        if (!GROUPES.contains(v)) throw Erreurs.invalide("Groupe invalide : littéraire, scientifique, professionnel ou complémentaire.");
+        if (!GROUPES.contains(v)) throw Erreurs.invalide("Groupe de matière inconnu : " + g + ".");
         return v;
     }
 

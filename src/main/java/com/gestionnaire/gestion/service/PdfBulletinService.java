@@ -170,7 +170,7 @@ public class PdfBulletinService {
 
     }
 
-    /** Identité de l'élève, avec sa photo à droite quand elle existe. */
+    /** Identité de l'élève, avec sa photo à droite (cadre vide quand l'élève n'en a pas). */
     private static void identite(StringBuilder h, BulletinResponse b, boolean technique) {
         boolean photo = b.photo() != null && b.photo().startsWith("data:image/");
         h.append("<table class=\"infos\">");
@@ -180,6 +180,8 @@ public class PdfBulletinService {
                 .append(esc(b.matricule())).append("</td>");
         if (photo) {
             h.append("<td rowspan=\"3\" class=\"photo\"><img src=\"").append(b.photo()).append("\" class=\"photo\"/></td>");
+        } else {
+            h.append("<td rowspan=\"3\" class=\"photo\"><div class=\"sans-photo\">Photo</div></td>");
         }
         h.append("</tr>");
         h.append("<tr><td colspan=\"2\"><span class=\"lbl\">Né(e) le :</span> ").append(esc(formaterDate(b.dateNaissance())))
@@ -585,6 +587,7 @@ public class PdfBulletinService {
             table.infos td { border: 1px solid #777; padding: 2px 3px; }
             table.infos td.photo { width: 52px; padding: 1px; text-align: center; vertical-align: middle; }
             img.photo { width: 48px; height: 60px; }
+            div.sans-photo { width: 46px; height: 58px; border: 1px dashed #94a3b8; color: #94a3b8; font-size: 6px; line-height: 58px; text-align: center; }
 
             table.notes th, table.notes td { border: 1px solid #333; padding: 1.5px 2px; }
             table.notes th { background-color: #d9d9d9; font-size: 7px; text-align: center; }

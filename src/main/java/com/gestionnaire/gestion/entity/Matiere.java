@@ -48,7 +48,7 @@ public class Matiere {
         this.coefficient = coefficient;
     }
 
-    /** Groupe sur le bulletin : LITTERAIRE, SCIENTIFIQUE ou COMPLEMENTAIRE (null = complémentaire). */
+    /** Groupe sur le bulletin (voir BulletinService.GROUPES) ; null pour les anciennes matières = complémentaire. */
     @Column(name = "groupe", length = 20)
     private String groupe;
 
