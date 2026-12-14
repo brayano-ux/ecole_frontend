@@ -72,7 +72,7 @@ if ($AvecMySQL) {
     $p = Demarrer @('-jar', $jar) 'serveur-mysql'
     try {
         Attendre 'http://localhost:8081/api/installation'
-        foreach ($t in 'test_matieres.py', 'test_enseignant.py', 'test_bulletins.py', 'test_style.py', 'test_photo_tech.py', 'test_groupes_photo.py') { Lancer $t }
+        foreach ($t in 'test_matieres.py', 'test_enseignant.py', 'test_bulletins.py', 'test_style.py', 'test_photo_tech.py', 'test_groupes_photo.py', 'test_non_compose.py') { Lancer $t }
     } finally { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
 }
 

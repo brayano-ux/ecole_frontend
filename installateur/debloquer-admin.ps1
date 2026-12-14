@@ -1,20 +1,24 @@
 ﻿# =====================================================================
 # École Numérique — débloquer le compte administrateur (secours).
-# À lancer sur le PC serveur (raccourci du menu Démarrer, droits administrateur Windows).
+# Version multi-postes : sur le PC serveur (droits administrateur Windows).
+# Version « un poste » (-PosteUnique) : sur le PC de l'utilisateur, sans droits particuliers.
 # Le serveur donne un mot de passe provisoire au compte administrateur et ce script l'affiche.
 #   -Email   : compte administrateur visé (sinon : demandé ; vide = le compte de la première configuration)
 #   -Donnees : dossier des données (essais) ; par défaut %ProgramData%\EcoleNumerique
 #   -SansFenetre : pas de fenêtres, résultat écrit dans la console (essais)
+#   -PosteUnique : données dans %LOCALAPPDATA%\EcoleNumerique ; l'application est ouverte si besoin
 # =====================================================================
 param(
     [string]$Email = $null,
     [string]$Donnees = '',
-    [switch]$SansFenetre
+    [switch]$SansFenetre,
+    [switch]$PosteUnique
 )
 $ErrorActionPreference = 'Stop'
 $Titre = 'École Numérique'
 $Processus = 'EcoleNumeriqueServeur'
 $Tache = 'EcoleNumeriqueServeur'
+if ($PosteUnique -and -not $Donnees) { $Donnees = Join-Path $env:LOCALAPPDATA 'EcoleNumerique' }
 $parDefaut = -not $Donnees
 if ($parDefaut) { $Donnees = Join-Path $env:ProgramData 'EcoleNumerique' }
 
@@ -42,7 +46,8 @@ if ($parDefaut -and -not $estAdmin) {
 }
 
 if (-not (Test-Path (Join-Path $Donnees 'base'))) {
-    Dire "Ce PC n'est pas le serveur de l'école (aucune base dans $Donnees).`n`nLancez ce raccourci sur le PC serveur." 'Warning'
+    if ($PosteUnique) { Dire "Aucune base École Numérique sur ce compte Windows ($Donnees)." 'Warning' }
+    else { Dire "Ce PC n'est pas le serveur de l'école (aucune base dans $Donnees).`n`nLancez ce raccourci sur le PC serveur." 'Warning' }
     exit 1
 }
 
@@ -66,11 +71,17 @@ Remove-Item -Force $resultat -ErrorAction SilentlyContinue
 if ($parDefaut -and -not (Get-Process -Name $Processus -ErrorAction SilentlyContinue)) {
     try { Start-ScheduledTask -TaskName $Tache } catch { }
 }
+# Version « un poste » : l'application traite la demande quand elle est ouverte
+if ($PosteUnique -and -not (Test-Path (Join-Path $Donnees 'adresse.txt'))) {
+    $exe = Join-Path (Split-Path $PSScriptRoot) 'EcoleNumerique.exe'
+    if (Test-Path $exe) { Start-Process -FilePath $exe }
+}
 $fin = (Get-Date).AddSeconds(150)
 while (-not (Test-Path $resultat) -and (Get-Date) -lt $fin) { Start-Sleep -Milliseconds 500 }
 if (-not (Test-Path $resultat)) {
     Remove-Item -Force $demande -ErrorAction SilentlyContinue
-    Dire "Le serveur ne répond pas. Vérifiez qu'il est démarré (redémarrez le PC serveur), puis réessayez." 'Error'
+    if ($PosteUnique) { Dire "École Numérique ne répond pas. Ouvrez l'application, attendez qu'elle s'affiche, puis réessayez." 'Error' }
+    else { Dire "Le serveur ne répond pas. Vérifiez qu'il est démarré (redémarrez le PC serveur), puis réessayez." 'Error' }
     exit 1
 }
 

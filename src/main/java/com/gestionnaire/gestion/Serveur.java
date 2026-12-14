@@ -226,15 +226,16 @@ public final class Serveur {
 
     /**
      * Le fichier « reinitialiser-admin » contient éventuellement l'email du compte visé.
-     * Le résultat va dans securite\reinitialisation-admin.txt (dossier réservé aux administrateurs Windows).
+     * Le résultat va dans securite\reinitialisation-admin.txt du dossier des données.
+     * Utilisé par le serveur (multi-postes) et par la version « un poste » (Bureau).
      */
-    private static void reinitialiserAdmin(Path demande) {
-        Path resultat = donnees.resolve("securite").resolve("reinitialisation-admin.txt");
+    static void reinitialiserAdmin(Path dossier, ConfigurableApplicationContext ctx, Path demande) {
+        Path resultat = dossier.resolve("securite").resolve("reinitialisation-admin.txt");
         String texte;
         try {
             String email = Files.readString(demande, StandardCharsets.UTF_8).replace("\uFEFF", "").trim();
             Files.deleteIfExists(demande);
-            RecuperationAdmin.Resultat r = contexte.getBean(RecuperationAdmin.class).reinitialiser(email);
+            RecuperationAdmin.Resultat r = ctx.getBean(RecuperationAdmin.class).reinitialiser(email);
             texte = "email=" + r.email() + "\nnom=" + r.nom() + "\nmotDePasse=" + r.motDePasse() + "\n";
         } catch (IllegalArgumentException e) {
             texte = "erreur=" + e.getMessage() + "\n";
@@ -270,7 +271,7 @@ public final class Serveur {
         Path demande = donnees.resolve("arreter");
         Path secours = donnees.resolve("reinitialiser-admin");
         while (!Files.exists(demande)) {
-            if (Files.exists(secours)) reinitialiserAdmin(secours);
+            if (Files.exists(secours)) reinitialiserAdmin(donnees, contexte, secours);
             Thread.sleep(2000);
         }
         arret = true;

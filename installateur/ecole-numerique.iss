@@ -60,7 +60,6 @@ Name: "{group}\Désinstaller École Numérique"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\École Numérique"; Filename: "{app}\EcoleNumerique.exe"; Tasks: bureau
 
 [Run]
-Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\outils\serveur-windows.ps1"" -Action installer -App ""{app}"""; StatusMsg: "Réglage du serveur de l'école (pare-feu, démarrage avec Windows)..."; Flags: runhidden waituntilterminated; Components: serveur
 Filename: "{app}\EcoleNumerique.exe"; Description: "Lancer École Numérique"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [UninstallRun]
@@ -113,7 +112,19 @@ end;
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Lignes: TArrayOfString;
+  Code: Integer;
 begin
+  { Mise en route du serveur (dossier protégé, pare-feu, démarrage avec Windows) : un échec est signalé }
+  if (CurStep = ssPostInstall) and WizardIsComponentSelected('serveur') then
+  begin
+    WizardForm.StatusLabel.Caption := 'Réglage du serveur de l''école (pare-feu, démarrage avec Windows)...';
+    if not Exec('powershell.exe', '-NoProfile -ExecutionPolicy Bypass -File "' + ExpandConstant('{app}\outils\serveur-windows.ps1') +
+                '" -Action installer -App "' + ExpandConstant('{app}') + '"', '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+      MsgBox('La mise en route du serveur de l''école a échoué : les postes ne pourront pas s''y connecter.' + #13#10#13#10 +
+             'Détails : ' + ExpandConstant('{commonappdata}') + '\EcoleNumerique\journaux\installation.log' + #13#10#13#10 +
+             'Relancez l''installation ; si le problème continue, contactez votre fournisseur.', mbError, MB_OK);
+  end;
+
   if (CurStep = ssInstall) and WizardIsComponentSelected('serveur') then
   begin
     if FileExists(DossierAncien() + '\base\ecole.mv.db') and not FileExists(DossierServeur() + '\base\ecole.mv.db') then

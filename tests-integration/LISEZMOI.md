@@ -36,6 +36,7 @@ Le bilan s'affiche à la fin. Le script renvoie le code 1 si un test échoue.
 | `test_style.py` | base de test MySQL | mise en page des bulletins, établissement |
 | `test_photo_tech.py` | base de test MySQL | photos des élèves, modèle de bulletin technique (Pillow requis : `pip install pillow`) |
 | `test_groupes_photo.py` | base de test MySQL | groupe de matière obligatoire (7 groupes) sur les deux modèles de bulletin, photo de l'élève dans les PDF (un par un et en lot) |
+| `test_non_compose.py` | base de test MySQL | matière non composée : « / », 0 point, coefficient compté ; bandeau « Rappel des moyennes » sur les deux modèles |
 
 Les tests MySQL s'appuient sur les données déjà présentes dans la base de test (classes, élèves, enseignants).
 

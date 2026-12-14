@@ -23,7 +23,8 @@ import java.util.List;
  * - une seule instance par utilisateur ; un second lancement rouvre simplement la fenêtre ;
  * - données dans %LOCALAPPDATA%\EcoleNumerique (base, sauvegardes, journaux, clé de session) ;
  * - serveur uniquement sur 127.0.0.1, sur un port libre ;
- * - fenêtre Edge en mode application, icône dans la zone de notification (Ouvrir / Quitter).
+ * - fenêtre Edge en mode application, icône dans la zone de notification (Ouvrir / Quitter) ;
+ * - secours « Débloquer le compte administrateur » : fichier « reinitialiser-admin » dans le dossier des données.
  */
 public final class Bureau {
 
@@ -77,6 +78,7 @@ public final class Bureau {
             adresse = "http://127.0.0.1:" + port + "/";
             Files.writeString(donnees.resolve("adresse.txt"), adresse, StandardCharsets.UTF_8);
             iconeNotification();
+            surveillerSecours();
             ecran.dispose();
             ouvrirFenetre(adresse, true);
         } catch (Throwable t) {
@@ -85,6 +87,23 @@ public final class Bureau {
                     + "\n\nDétails dans : " + (donnees != null ? donnees.resolve("journaux") : "le journal"), true);
             System.exit(1);
         }
+    }
+
+    /** Traite les demandes « reinitialiser-admin » du raccourci de secours (vérification toutes les 2 s). */
+    private static void surveillerSecours() {
+        Path demande = donnees.resolve("reinitialiser-admin");
+        Thread t = new Thread(() -> {
+            while (true) {
+                try {
+                    if (Files.exists(demande)) Serveur.reinitialiserAdmin(donnees, contexte, demande);
+                    Thread.sleep(2000);
+                } catch (InterruptedException e) {
+                    return;
+                }
+            }
+        }, "secours-admin");
+        t.setDaemon(true);
+        t.start();
     }
 
     // ------------------------------------------------------------------ données et instance

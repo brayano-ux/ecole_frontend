@@ -159,7 +159,8 @@ public class BulletinService {
         CoefficientService.Table coefficients = calcul.coefficients();
         Map<Long, ResultatMatiere> resultats = calcul.parEleve().getOrDefault(eleveId, Map.of());
 
-        // Matières de la classe sans note pour cet élève : affichées « Absent » (ou « Non évalué »), hors totaux
+        // Matières de la classe jamais évaluées : affichées « Non évalué », hors totaux.
+        // (Une matière évaluée mais non composée par l'élève est dans resultats : « / », coefficient compté.)
         Map<Long, Matiere> sansNote = new HashMap<>();
         for (AffectationMatiere a : affectationRepository.findByClasseId(classe.getId())) {
             if (a.getMatiere() != null) sansNote.putIfAbsent(a.getMatiere().getId(), a.getMatiere());
@@ -208,6 +209,18 @@ public class BulletinService {
                 double[] t = techniques.computeIfAbsent(groupeTechnique(groupe.getKey()), k -> new double[2]);
                 t[0] += r.moyenne() * r.coefficient();
                 t[1] += r.coefficient();
+                if (!r.compose()) {
+                    // Non composée : « / » à la place des notes, 0 point, mais le coefficient compte
+                    lignes.add(new LigneMatiere(m.getNom(), groupe.getKey(), enseignant(affectation, m),
+                            affectation != null ? affectation.getCompetence() : null,
+                            new ArrayList<>(Collections.nCopies(colonnes.size(), (Double) null)), null, r.coefficient(), 0.0, null,
+                            stat != null ? arrondir(stat.min()) : null,
+                            stat != null ? arrondir(stat.max()) : null,
+                            stat != null ? arrondir(stat.moyenne()) : null,
+                            null, null, "Non composé"));
+                    coefs += r.coefficient();
+                    continue;
+                }
                 lignes.add(new LigneMatiere(
                         m.getNom(),
                         groupe.getKey(),
@@ -453,7 +466,8 @@ public class BulletinService {
     // ------------------------------------------------------------------ calcul de toute la classe
 
     /** Résultat d'un élève dans une matière : valeur de chaque colonne et moyenne. */
-    private record ResultatMatiere(Matiere matiere, List<Double> colonnes, double moyenne, int coefficient) {}
+    /** compose = false : l'élève n'a aucune note dans une matière évaluée dans sa classe (compte pour 0, coefficient compté). */
+    private record ResultatMatiere(Matiere matiere, List<Double> colonnes, double moyenne, int coefficient, boolean compose) {}
 
     /** Statistiques de la classe dans une matière. */
     private record StatMatiere(List<Double> moyennes, double min, double max, double moyenne) {}
@@ -507,25 +521,50 @@ public class BulletinService {
         Map<Long, Double> moyennesGenerales = new HashMap<>();
         Map<String, List<Double>> moyennesGroupes = new HashMap<>();
 
+        // Matière -> séquences où elle a été évaluée dans la classe (au moins un élève noté)
+        Map<Long, Set<String>> evaluees = new HashMap<>();
+        notes.values().forEach(parMatiere -> parMatiere.forEach((id, parSequence) ->
+                evaluees.computeIfAbsent(id, k -> new HashSet<>()).addAll(parSequence.keySet())));
+
         for (Long eleveId : eleves) {
             Map<Long, ResultatMatiere> resultats = new HashMap<>();
             Map<String, double[]> groupes = new HashMap<>(); // groupe -> [points, coefs]
             double points = 0;
             int coefs = 0;
-            for (var e : notes.getOrDefault(eleveId, Map.of()).entrySet()) {
-                Matiere m = matieres.get(e.getKey());
+            Map<Long, Map<String, List<Double>>> sesNotes = notes.get(eleveId);
+            // Élève sans aucune note (arrivé en cours de période…) : non classé, rien n'est compté
+            for (Long matiereId : sesNotes == null ? Set.<Long>of() : matieres.keySet()) {
+                Matiere m = matieres.get(matiereId);
+                Map<String, List<Double>> parSequence = sesNotes.getOrDefault(matiereId, Map.of());
+                Set<String> evaluee = evaluees.getOrDefault(matiereId, Set.of());
+                // Séquence évaluée dans la classe mais pas composée par l'élève : « / » sur le bulletin, compte pour 0
                 List<Double> valeurs = new ArrayList<>();
+                List<Double> comptees = new ArrayList<>();
                 for (Colonne c : colonnes) {
-                    List<Double> duneColonne = c.sequences().stream()
-                            .flatMap(s -> e.getValue().getOrDefault(s, List.of()).stream()).toList();
-                    valeurs.add(duneColonne.isEmpty() ? null : moyenne(duneColonne));
+                    List<String> duneColonne = c.sequences().stream().filter(evaluee::contains).toList();
+                    if (duneColonne.isEmpty()) {
+                        valeurs.add(null);
+                        continue;
+                    }
+                    double somme = 0;
+                    boolean noteeIci = false;
+                    for (String s : duneColonne) {
+                        List<Double> v = parSequence.getOrDefault(s, List.of());
+                        if (!v.isEmpty()) {
+                            somme += moyenne(v);
+                            noteeIci = true;
+                        }
+                    }
+                    double valeur = somme / duneColonne.size();
+                    comptees.add(valeur);
+                    valeurs.add(noteeIci ? valeur : null);
                 }
-                List<Double> presentes = valeurs.stream().filter(Objects::nonNull).toList();
-                if (presentes.isEmpty()) continue;
-                double moyenneMatiere = moyenne(presentes);
+                if (comptees.isEmpty()) continue;
+                boolean compose = valeurs.stream().anyMatch(Objects::nonNull);
+                double moyenneMatiere = moyenne(comptees);
                 int coef = coefficients.coefficient(classe.getId(), m);
-                resultats.put(m.getId(), new ResultatMatiere(m, valeurs, moyenneMatiere, coef));
-                moyennesParMatiere.computeIfAbsent(m.getId(), k -> new ArrayList<>()).add(moyenneMatiere);
+                resultats.put(m.getId(), new ResultatMatiere(m, valeurs, moyenneMatiere, coef, compose));
+                if (compose) moyennesParMatiere.computeIfAbsent(m.getId(), k -> new ArrayList<>()).add(moyenneMatiere);
                 points += moyenneMatiere * coef;
                 coefs += coef;
                 for (String cleGroupe : List.of(groupeDe(m), TECH + groupeTechnique(groupeDe(m)))) {

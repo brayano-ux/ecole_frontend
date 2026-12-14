@@ -228,7 +228,8 @@ public class PdfBulletinService {
         for (SousTotal g : groupes) {
             h.append("<tr class=\"groupe\"><td colspan=\"").append(totalColonnes).append("\">").append(esc(g.libelle())).append("</td></tr>");
             for (LigneMatiere m : matieres) {
-                if (!g.groupe().equals(m.groupe()) || m.note() == null) continue;
+                if (!g.groupe().equals(m.groupe()) || m.total() == null) continue; // « Non évalué » : rien à montrer
+                boolean notee = m.note() != null;
                 h.append("<tr><td class=\"c-matiere\"><b>").append(esc(m.matiere().toUpperCase(Locale.FRENCH))).append("</b>")
                         .append(" &gt;&gt; ").append(esc(m.enseignant()));
                 if (m.competence() != null && !m.competence().isBlank()) {
@@ -238,17 +239,17 @@ public class PdfBulletinService {
                 if (plusieurs) {
                     for (int i = 0; i < colonnes.size(); i++) {
                         Double v = m.notesSequences() != null && i < m.notesSequences().size() ? m.notesSequences().get(i) : null;
-                        h.append("<td class=\"ctr\">").append(n(v)).append("</td>");
+                        h.append("<td class=\"ctr\">").append(v == null ? "/" : n(v)).append("</td>");
                     }
                 }
-                h.append("<td class=\"ctr\"><b>").append(n(m.note())).append("</b></td>")
+                h.append("<td class=\"ctr\"><b>").append(notee ? n(m.note()) : "/").append("</b></td>")
                         .append("<td class=\"ctr\">").append(esc(m.coefficient())).append("</td>")
                         .append("<td class=\"ctr\">").append(n(m.total())).append("</td>")
-                        .append("<td class=\"ctr\">").append(rang(m.rang(), b.sexe())).append("</td>")
-                        .append("<td class=\"ctr\"><b>").append(esc(m.cote())).append("</b></td>")
+                        .append("<td class=\"ctr\">").append(notee ? rang(m.rang(), b.sexe()) : "/").append("</td>")
+                        .append("<td class=\"ctr\"><b>").append(notee ? esc(m.cote()) : "/").append("</b></td>")
                         .append("<td class=\"ctr\">").append(n(m.moyenneMin())).append("</td>")
                         .append("<td class=\"ctr\">").append(n(m.moyenneMax())).append("</td>")
-                        .append("<td class=\"ctr\">").append(esc(m.observation())).append("</td></tr>");
+                        .append("<td class=\"ctr\">").append(esc(notee ? m.observation() : m.appreciation())).append("</td></tr>");
             }
             h.append("<tr class=\"sous-total\"><td colspan=\"").append(1 + colsNotes).append("\">Sous-total ")
                     .append(esc(g.libelle().toLowerCase(Locale.FRENCH))).append(" — Moyenne : <b>").append(n(g.moyenne())).append("</b></td>")
@@ -302,17 +303,10 @@ public class PdfBulletinService {
         h.append("</tr></table>");
 
         // ---------- Rappel des moyennes et légende
-        List<Rappel> rappels = b.rappels() != null ? b.rappels() : List.of();
+        List<Rappel> rappels = b.rappels() != null && !b.rappels().isEmpty() ? b.rappels()
+                : b.rappelsTrimestres() != null ? b.rappelsTrimestres() : List.of();
+        h.append(rappelDesMoyennes(b, b.totalCoefficients() != null && b.totalCoefficients() > 0, rappels));
         h.append("<table class=\"bas\"><tr>");
-        if (!rappels.isEmpty()) {
-            h.append("<td class=\"rappel\"><b>RAPPEL DES MOYENNES</b><br/>");
-            for (Rappel r : rappels) {
-                h.append(esc(r.libelle())).append(" : <b>").append(n(r.moyenne())).append("</b>");
-                if (r.rang() != null) h.append(" (").append(rang(r.rang(), b.sexe())).append(")");
-                h.append("<br/>");
-            }
-            h.append("</td>");
-        }
         h.append("<td class=\"legende\"><b>LÉGENDE</b><br/>")
                 .append("CTBA : Compétence Très Bien Acquise (16 à 20) — CBA : Compétence Bien Acquise (14 à 16)<br/>")
                 .append("CA : Compétence Acquise (12 à 14) — CMA : Compétence Moyennement Acquise (10 à 12)<br/>")
@@ -401,7 +395,7 @@ public class PdfBulletinService {
                 }
                 h.append("<td class=\"ctr\"><b>").append(notee ? n(l.note()) : "/").append("</b></td>")
                         .append("<td class=\"ctr\">").append(esc(l.coefficient())).append("</td>")
-                        .append("<td class=\"ctr\">").append(notee ? n(l.total()) : "/").append("</td>")
+                        .append("<td class=\"ctr\">").append(l.total() != null ? n(l.total()) : "/").append("</td>")
                         .append("<td class=\"ctr\">").append(notee ? esc(l.cote()) : "/").append("</td>")
                         .append("<td class=\"ctr\">").append(notee ? rang(l.rang(), sexe) : "/").append("</td>")
                         .append("<td class=\"ctr\">").append(n(l.moyenneClasseMatiere())).append("</td>")
@@ -486,17 +480,8 @@ public class PdfBulletinService {
                 .append("</td></tr></table>");
 
         // ---------- Rappel des moyennes et matières à travailler
-        h.append("<table class=\"bas\"><tr><td>");
-        h.append("<b>RAPPEL DES MOYENNES</b> — ").append(esc(b.trimestre())).append(" : moyenne de l'élève <b>")
-                .append(note ? n(b.moyenneGenerale()) : "/").append("</b>, rang <b>").append(rang(b.rang(), sexe)).append(" sur ")
-                .append(esc(b.effectifClasse())).append("</b><br/>");
-        List<Rappel> trimestres = b.rappelsTrimestres() != null ? b.rappelsTrimestres() : List.of();
-        List<String> morceaux = new ArrayList<>();
-        for (Rappel r : trimestres) {
-            String libelle = r.libelle().replace("Trimestre ", "M. trim. ");
-            morceaux.add(esc(libelle) + " : <b>" + n(r.moyenne()) + "</b>" + (r.rang() != null ? " (" + rang(r.rang(), sexe) + ")" : ""));
-        }
-        h.append(String.join(" &#160;&#160;|&#160;&#160; ", morceaux)).append("</td></tr>");
+        h.append(rappelDesMoyennes(b, note, b.rappelsTrimestres() != null ? b.rappelsTrimestres() : List.of()));
+        h.append("<table class=\"bas\">");
         List<String> efforts = lignes.stream().filter(l -> l.note() != null && l.note() < 10)
                 .map(l -> esc(l.matiere().toUpperCase(Locale.FRENCH)) + " (" + n(l.note()) + ")").toList();
         h.append("<tr><td><b>Matières nécessitant des efforts :</b> ")
@@ -561,6 +546,32 @@ public class PdfBulletinService {
             """;
     }
 
+    /**
+     * Bandeau « RAPPEL DES MOYENNES » : période, moyenne et rang de l'élève en grand,
+     * puis les moyennes des autres périodes (séquences du trimestre ou trimestres de l'année).
+     */
+    private static String rappelDesMoyennes(BulletinResponse b, boolean note, List<Rappel> autres) {
+        String periode = b.trimestre() == null ? "" : b.trimestre().replaceAll(" (\\d)$", " n°$1");
+        StringBuilder h = new StringBuilder("<table class=\"rappel-moy\">");
+        h.append("<tr><th colspan=\"3\">RAPPEL DES MOYENNES</th></tr>");
+        h.append("<tr class=\"fort\"><td class=\"periode\">").append(esc(periode)).append("</td>")
+                .append("<td>Moyenne de l'élève : <span class=\"gros\">").append(note ? n(b.moyenneGenerale()) : "/")
+                .append("</span></td>")
+                .append("<td>Rang de l'élève : <span class=\"gros\">").append(note ? rang(b.rang(), b.sexe()) : "/")
+                .append("</span> sur ").append(esc(b.effectifClasse())).append("</td></tr>");
+        if (!autres.isEmpty()) {
+            List<String> morceaux = new ArrayList<>();
+            for (Rappel r : autres) {
+                String libelle = r.libelle().replace("Trimestre ", "M. trim. ").replace("Séquence ", "M. séq. ");
+                morceaux.add(esc(libelle) + " : <b>" + (r.moyenne() == null ? "/" : n(r.moyenne())) + "</b>"
+                        + (r.rang() != null ? " (" + rang(r.rang(), b.sexe()) + ")" : ""));
+            }
+            h.append("<tr class=\"autres\"><td colspan=\"3\">")
+                    .append(String.join(" &#160;&#160;|&#160;&#160; ", morceaux)).append("</td></tr>");
+        }
+        return h.append("</table>").toString();
+    }
+
     private static String ligne(String libelle, String valeur) {
         return "<div class=\"ligne\"><span class=\"lbl\">" + esc(libelle) + " :</span> " + valeur + "</div>";
     }
@@ -607,7 +618,13 @@ public class PdfBulletinService {
 
             table.bas { margin-top: 4px; }
             table.bas td { border: 1px solid #333; vertical-align: top; padding: 2px 3px; }
-            td.rappel { width: 28%; }
+            table.rappel-moy { margin-top: 5px; border: 1.2px solid #000; }
+            table.rappel-moy th { background-color: #bcc9d6; border: 1px solid #333; font-size: 8px; padding: 2px; letter-spacing: 0.5px; }
+            table.rappel-moy td { border: 1px solid #333; text-align: center; vertical-align: middle; }
+            tr.fort td { font-size: 9px; font-weight: bold; padding: 4px 3px; width: 38%; }
+            tr.fort td.periode { width: 24%; background-color: #eef1f4; }
+            .gros { font-size: 15px; font-weight: bold; color: #000; }
+            tr.autres td { font-size: 7.5px; padding: 2px 3px; background-color: #f6f8fa; }
             td.legende { font-size: 6.8px; }
 
             .conseil { margin-top: 4px; border: 1px solid #333; padding: 2px 4px; }

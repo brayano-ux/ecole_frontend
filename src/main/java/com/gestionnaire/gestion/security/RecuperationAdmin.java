@@ -60,7 +60,7 @@ public class RecuperationAdmin {
         admin.setMotDePasse(encodeur.encode(provisoire));
         users.save(admin);
         limite.oublierCompte(admin.getEmail());
-        log.warn("Mot de passe du compte administrateur {} réinitialisé depuis le PC serveur.", admin.getEmail());
+        log.warn("Mot de passe du compte administrateur {} réinitialisé par le raccourci de secours de ce PC.", admin.getEmail());
         return new Resultat(admin.getEmail(), admin.getNom(), provisoire);
     }
 

@@ -1,6 +1,8 @@
 ﻿# =====================================================================
 # Fabrique la version installable d'École Numérique (multi-postes :
 # un PC serveur garde la base, les autres postes s'y connectent).
+#   -PosteUnique : version « un poste » (une base sur ce PC, sans serveur),
+#                  installateur EcoleNumerique-PosteUnique-Setup-<version>.exe
 #   1. compile les pages (Angular) et le serveur (Spring Boot)
 #   2. crée l'application autonome avec Java intégré (jpackage)
 #   3. emballe le tout en EcoleNumerique-Setup-<version>.exe (Inno Setup 6)
@@ -9,7 +11,8 @@
 # Résultat : gestion\installateur\sortie\
 # =====================================================================
 param(
-    [string]$Version = "2.0.0"
+    [string]$Version = "2.2.0",
+    [switch]$PosteUnique
 )
 $ErrorActionPreference = "Stop"
 
@@ -61,6 +64,9 @@ arguments=--serveur
 java-options=-Dapp.frontend.dir=`$APPDIR/../web -Xmx1024m -Dfile.encoding=UTF-8
 win-console=false
 "@ | Set-Content -Path $serveurProps -Encoding ASCII
+# Version « un poste » : l'icône lance l'application avec sa base (--bureau), sans serveur
+$lancement = if ($PosteUnique) { @('--arguments', '--bureau') }
+             else { @('--arguments', '--poste', '--add-launcher', "EcoleNumeriqueServeur=$serveurProps") }
 $image = Join-Path $travail "image"
 $modules = "java.base,java.desktop,java.sql,java.naming,java.management,java.instrument,java.logging,java.xml," +
            "java.prefs,java.scripting,java.security.jgss,java.net.http,java.compiler,java.transaction.xa,java.rmi," +
@@ -74,8 +80,7 @@ $modules = "java.base,java.desktop,java.sql,java.naming,java.management,java.ins
     --icon $icone `
     --input $entree `
     --main-jar "EcoleNumerique.jar" `
-    --arguments "--poste" `
-    --add-launcher "EcoleNumeriqueServeur=$serveurProps" `
+    @lancement `
     --java-options '-Dapp.frontend.dir=$APPDIR\..\web' `
     --java-options "-Xmx768m" `
     --java-options "-Dfile.encoding=UTF-8" `
@@ -99,7 +104,7 @@ if (-not $iscc) {
     Write-Host "En attendant, l'application autonome est utilisable telle quelle : $appli\EcoleNumerique.exe"
     exit 0
 }
-& $iscc "/DVersion=$Version" "/DSource=$appli" "/DIcone=$icone" "/O$sortie" (Join-Path $ici "ecole-numerique.iss")
+& $iscc "/DVersion=$Version" "/DSource=$appli" "/DIcone=$icone" "/O$sortie" (Join-Path $ici $(if ($PosteUnique) { "ecole-numerique-poste-unique.iss" } else { "ecole-numerique.iss" }))
 if ($LASTEXITCODE -ne 0) { throw "Échec d'Inno Setup." }
 
 Etape "Terminé"

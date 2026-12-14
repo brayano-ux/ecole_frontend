@@ -52,6 +52,7 @@ function Arreter {
     Remove-Item -Force (Join-Path $Donnees 'arreter') -ErrorAction SilentlyContinue
 }
 
+try {
 switch ($Action) {
     'arreter' { Arreter }
 
@@ -79,16 +80,21 @@ switch ($Action) {
             -Protocol UDP -LocalPort ($port + 1) -RemoteAddress LocalSubnet -Action Allow -Profile Any | Out-Null
 
         # Demarrage avec Windows, sans session ouverte, sans limite de duree, meme sur batterie
-        $action = New-ScheduledTaskAction -Execute (Join-Path $App "$Processus.exe") -WorkingDirectory $App
+        # (pas de variable $action : PowerShell confond avec le parametre $Action)
+        $commande = New-ScheduledTaskAction -Execute (Join-Path $App "$Processus.exe") -WorkingDirectory $App
         $declencheur = New-ScheduledTaskTrigger -AtStartup
         $compte = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
         $reglages = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries `
             -DontStopIfGoingOnBatteries -StartWhenAvailable -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) `
             -MultipleInstances IgnoreNew
-        Register-ScheduledTask -TaskName $Tache -Action $action -Trigger $declencheur -Principal $compte `
+        Register-ScheduledTask -TaskName $Tache -Action $commande -Trigger $declencheur -Principal $compte `
             -Settings $reglages -Description 'Serveur Ecole Numerique (donnees partagees par les postes)' -Force | Out-Null
 
         Start-ScheduledTask -TaskName $Tache
         Ecrire "Serveur installe (port $port) et demarre."
     }
+}
+} catch {
+    Ecrire "ERREUR ($Action) : $($_.Exception.Message)"
+    exit 1
 }

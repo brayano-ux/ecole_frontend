@@ -49,8 +49,18 @@ public final class Poste {
         JWindow ecran = ecranRecherche();
         Trouve trouve = chercher(true);
         ecran.dispose();
+        if (trouve == null && serveurInstalleIci()) {
+            // PC serveur : chercher ailleurs n'aurait pas de sens, c'est le serveur de ce PC qui ne démarre pas
+            JOptionPane.showMessageDialog(devant(),
+                    "Le serveur École Numérique installé sur ce PC ne répond pas.\n\n"
+                            + "Redémarrez le PC, puis rouvrez École Numérique.\n"
+                            + "Si le problème continue, relancez l'installation en choisissant « Serveur ».",
+                    NOM, JOptionPane.ERROR_MESSAGE);
+            System.exit(1);
+            return;
+        }
         while (trouve == null) {
-            String saisie = (String) JOptionPane.showInputDialog(null,
+            String saisie = (String) JOptionPane.showInputDialog(devant(),
                     "Le serveur de l'école est introuvable.\n\n"
                             + "Vérifiez que le PC serveur est allumé et relié au même réseau,\n"
                             + "puis saisissez son adresse (par exemple 192.168.1.10) :",
@@ -61,7 +71,7 @@ public final class Poste {
             }
             String url = normaliser(saisie);
             if (url != null && repond(url)) trouve = new Trouve(url, "");
-            else JOptionPane.showMessageDialog(null, "Aucun serveur École Numérique ne répond à cette adresse.",
+            else JOptionPane.showMessageDialog(devant(), "Aucun serveur École Numérique ne répond à cette adresse.",
                     NOM, JOptionPane.ERROR_MESSAGE);
         }
         memoriser(trouve.url());
@@ -95,7 +105,7 @@ public final class Poste {
         reseau.removeIf(t -> !repond(t.url()));
         if (reseau.isEmpty()) return null;
         if (reseau.size() == 1 || !avecMemoire) return reseau.get(0);
-        Object choix = JOptionPane.showInputDialog(null, "Plusieurs serveurs ont été trouvés. Lequel utiliser ?", NOM,
+        Object choix = JOptionPane.showInputDialog(devant(), "Plusieurs serveurs ont été trouvés. Lequel utiliser ?", NOM,
                 JOptionPane.QUESTION_MESSAGE, null,
                 reseau.stream().map(t -> t.nom() + " — " + t.url()).toArray(), null);
         if (choix == null) return null;
@@ -105,6 +115,17 @@ public final class Poste {
     /** Port du serveur cherché (18080, ou -Dapp.port pour les essais). */
     private static int port() {
         return Integer.getInteger("app.port", Serveur.PORT_DEFAUT);
+    }
+
+    /** Fenêtre invisible au premier plan : les boîtes de dialogue ne restent pas cachées derrière les autres fenêtres. */
+    private static JFrame devant() {
+        JFrame f = new JFrame(NOM);
+        f.setUndecorated(true);
+        f.setAlwaysOnTop(true);
+        f.setSize(1, 1);
+        f.setLocationRelativeTo(null);
+        f.setVisible(true);
+        return f;
     }
 
     /** Le lanceur du serveur est installé à côté de ce programme (PC serveur). */
